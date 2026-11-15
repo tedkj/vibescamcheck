@@ -1,0 +1,120 @@
+// The rows and records Rust hands the window. Every string is formatted in Rust; the .slint files
+// only lay them out.
+
+// A chip in a row: "running now", "unsigned", "forced by a policy".
+// tone: 0 quiet, 1 accent, 2 warn, 3 danger.
+export struct ChipItem {
+    text: string,
+    tone: int,
+}
+
+// One row of the list. kind: 0 a group's head, 1 a profile's head (Browsers), 2 a finding,
+// 3 a quiet line in a group ("31 from Microsoft, not shown", "could not be read: …").
+export struct FindRow {
+    id: int,
+    kind: int,
+    // Head: the group's title. Finding: what it is.
+    title: string,
+    // Head: its counts. Finding: when (the date). Note: the text.
+    sub: string,
+    // 0 important, 1 look at this, 2 information, 3 kept; heads: their worst (-1 none).
+    sev: int,
+    chips: [ChipItem],
+    // Who signed it.
+    signed: string,
+    // The date's source (tooltip), and for heads the tone of `sub` (3 danger).
+    tip: string,
+    tone: int,
+    selected: bool,
+    // What a screen reader says about the row.
+    a11y: string,
+}
+
+// The detail panel's head.
+export struct DetailInfo {
+    shown: bool,
+    title: string,
+    // "Important", "Look at this", "Information", "Kept on this PC".
+    severity: string,
+    sev: int,
+    why: string,
+    // A word under the buttons (what Apply will do, why there is no action).
+    note: string,
+    // "Keep on this PC", "Unkeep", "Keep the new state" (kept, but changed) or
+    // "Checking signatures…" (keep-ok false: not offered until the signer answered).
+    keep: string,
+    keep-ok: bool,
+    // "Stop keeping" for a kept finding that changed; empty otherwise.
+    unkeep: string,
+}
+
+// A field in the detail panel. mono: paths and commands. tone: 0 normal, 2 warn, 3 danger.
+export struct DetailPair {
+    key: string,
+    value: string,
+    mono: bool,
+    tone: int,
+}
+
+// A button in the detail panel.
+export struct ActionItem {
+    label: string,
+    enabled: bool,
+    tip: string,
+}
+
+// One change in the Journal dialog.
+export struct JournalRow {
+    id: string,
+    when: string,
+    what: string,
+    change: string,
+    status: string,
+    // 0 done, 1 pending, 2 failed, 3 undone.
+    tone: int,
+    selected: bool,
+    a11y: string,
+}
+
+// A yes/no question before a change (Uninstall, Recycle Bin).
+export struct ConfirmInfo {
+    shown: bool,
+    title: string,
+    body: string,
+    // A command or path, in mono.
+    detail: string,
+    // Lines in mono that may run long (the kept backups due at start): they scroll.
+    list: string,
+    ok: string,
+    // The other button's label ("Cancel" when empty).
+    cancel: string,
+    danger: bool,
+}
+
+// A site in the Clean up dialog.
+export struct SiteRow {
+    id: int,
+    origin: string,
+    when: string,
+    ticked: bool,
+}
+
+// The Clean up dialog.
+export struct CleanInfo {
+    shown: bool,
+    title: string,
+    // The browser's state: "Chrome is closed." / "Chrome is running (3 processes)…".
+    state: string,
+    // 0 fine, 1 checking, 2 warn, 3 danger.
+    state-tone: int,
+    stop-asking: bool,
+    can-clean: bool,
+    // "End Chrome's processes" when the user's own processes of it run; "" otherwise.
+    end: string,
+    note: string,
+}
+
+// The Save sheet dialog.
+export struct SaveInfo {
+    shown: bool,
+}

@@ -1,0 +1,195 @@
+// The Journal dialog: every change made on this PC, newest first; Undo for the one picked,
+// "Undo all from this session", the backup of a clean-up, and "Delete backups for this PC".
+// One accessibility node per row.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Button, ButtonKind, Dialog } from "@vibeware";
+import { JournalRow } from "types.slint";
+import { AppIcons } from "app-icons.slint";
+
+component JLine inherits Rectangle {
+    in property <JournalRow> r;
+    callback clicked();
+    height: 44px;
+    accessible-role: list-item;
+    accessible-label: root.r.what;
+    accessible-description: root.r.a11y;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.r.selected;
+    accessible-action-default => { root.clicked(); }
+    background: root.r.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-3 : transparent;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    if root.r.selected: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.accent;
+    }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: root.r.what;
+                font-size: Type.small;
+                font-weight: Type.strong;
+                color: Theme.ink;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                accessible-role: none;
+            }
+            Text {
+                text: root.r.status;
+                font-size: Type.small;
+                color: root.r.tone == 2 ? Theme.danger-text : root.r.tone == 1 ? Theme.warn-text : root.r.tone == 3 ? Theme.ink-3 : Theme.ok-text;
+                overflow: elide;
+                max-width: 260px;
+                accessible-role: none;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: root.r.when;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                accessible-role: none;
+            }
+            Text {
+                text: root.r.change;
+                font-size: Type.small;
+                color: Theme.ink-2;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+export component JournalDialog {
+    in property <[JournalRow]> rows;
+    in property <string> note;
+    in property <bool> can-undo;
+    in property <string> undo-tip;
+    in property <bool> can-undo-all;
+    in property <bool> has-backup;
+    in property <string> backup-tip: "The browser files as they were before the clean-up";
+    in property <bool> has-backups;
+    in property <bool> busy;
+    callback picked(string);
+    // A key in the list (X15A11Y-2): the row now picked, -1 for none.
+    callback moved(int) -> int;
+    callback undo();
+    callback undo-all();
+    callback open-backup();
+    callback delete-backups();
+    callback closed();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: "Journal";
+        dialog-width: min(root.width - 48px, 700px);
+        enter-accepts: false;
+        cancelled => { root.closed(); }
+        Text {
+            text: root.note;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+        Rectangle {
+            height: min(root.height - 280px, 340px);
+            border-width: 1px;
+            border-color: fs.has-focus ? Theme.focus : Theme.line;
+            // The list takes the keyboard (X15A11Y-2): Tab reaches it, Up/Down/Home/End pick a
+            // row (the main tables' way), so one change can be undone without a mouse.
+            fs := FocusScope {
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Changes";
+                key-pressed(e) => {
+                    let d = e.text == Key.UpArrow ? -1 : e.text == Key.DownArrow ? 1 : e.text == Key.Home ? -1000000 : e.text == Key.End ? 1000000 : 0;
+                    if (d == 0 || e.modifiers.control || e.modifiers.alt) {
+                        return reject;
+                    }
+                    let i = root.moved(d);
+                    // The picked row in sight (rows are 44 px).
+                    if (i >= 0) {
+                        if (i * 44px < -list.content-y) {
+                            list.content-y = -i * 44px;
+                        } else if ((i + 1) * 44px > -list.content-y + list.visible-height) {
+                            list.content-y = -((i + 1) * 44px - list.visible-height);
+                        }
+                    }
+                    accept
+                }
+                list := ListView {
+                    for r in root.rows: JLine {
+                        r: r;
+                        clicked => {
+                            fs.focus();
+                            root.picked(r.id);
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0: Text {
+                text: "No changes on this PC yet.";
+                font-size: Type.small;
+                color: Theme.ink-3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: "Undo";
+                icon: AppIcons.undo;
+                enabled: root.can-undo && !root.busy;
+                tooltip: root.undo-tip;
+                clicked => { root.undo(); }
+            }
+            Button {
+                text: "Undo all from this session";
+                kind: ButtonKind.ghost;
+                enabled: root.can-undo-all && !root.busy;
+                clicked => { root.undo-all(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "Close";
+                kind: ButtonKind.primary;
+                clicked => { root.closed(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: "Open backup folder";
+                kind: ButtonKind.ghost;
+                enabled: root.has-backup;
+                tooltip: root.backup-tip;
+                clicked => { root.open-backup(); }
+            }
+            Button {
+                text: "Delete backups for this PC";
+                kind: ButtonKind.ghost;
+                enabled: root.has-backups && !root.busy;
+                tooltip: "The clean-ups' backups hold this PC's browser settings";
+                clicked => { root.delete-backups(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

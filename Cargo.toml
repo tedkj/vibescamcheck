@@ -1,0 +1,113 @@
+[package]
+name = "vibescamcheck"
+version = "0.1.0-preview"
+description = "VibeScamCheck: A first look after a scam call: remote-access tools, recent installs, extensions and pushy notifications."
+authors = ["Ted K. Johansen"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/tedkj/vibescamcheck"
+edition = "2024"
+# The scanner shared with VibeBoot needs Rust 1.88 (let-chains, `as_chunks`, `is_multiple_of`):
+# an older cargo refuses to build instead of failing halfway (clippy's `incompatible_msrv` checks
+# nothing newer is used).
+rust-version = "1.88"
+
+[lib]
+name = "vibescamcheck"
+# No doc tests (review RRAB-1): a code block in a doc comment would be a test build of its own,
+# one that could bring src/net.rs in. tests/pe.rs checks this line.
+doctest = false
+
+[[bin]]
+name = "vibescamcheck"
+path = "src/main.rs"
+
+[features]
+# Startup hooks for measurements and live checks (VIBESCAMCHECK_DEV_*). Never in a shipped build.
+dev-hooks = []
+
+[dependencies]
+# Pinned exactly, as in VibeFTP: the testing crate below must match it, and the VibeWare
+# design system is tuned to this renderer.
+slint = { version = "=1.18.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-path",
+    "accessibility",
+    "unstable-winit-030",
+] }
+serde = { version = "1", features = ["derive"] }
+# preserve_order and arbitrary_precision: a browser's Preferences is rewritten with only the
+# touched keys changed (order kept, numbers as written).
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+# Firefox's permissions.sqlite: read from a copy, changed in one transaction (the spec's only
+# safe way to change it). Bundled SQLite, no DLL beside the exe.
+rusqlite = { version = "0.32", features = ["bundled"] }
+# Task Scheduler XML (`get_Xml`), reader only: the logon and boot triggers and the actions
+# (the autostart scanner, shared with VibeBoot).
+quick-xml = { version = "0.41", default-features = false }
+# About's install check: the release list's minisign signature (VibeFTP's updater uses the same
+# crate and key). No dependencies of its own.
+minisign-verify = "0.3"
+# Gdi and Dwm: the window fitted into its monitor's work area at start.
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_SystemInformation",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_NetManagement",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_SecurityCenter",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+embed-resource = "3.0.12"
+
+[dev-dependencies]
+i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
+png = "0.18"
+# A named pipe that never answers stands in for prefs.json on a dead share (window tests).
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Slint 1.18.1 with one fix: a Text losing its repaints after a text layout cache sweep
+# (vendor/README.md). Remove once upstream has it.
+[patch.crates-io]
+i-slint-core = { path = "vendor/i-slint-core-1.18.1" }

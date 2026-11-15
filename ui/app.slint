@@ -1,0 +1,419 @@
+// VibeScamCheck's main window. Layout and drawing only; every decision is made in Rust.
+
+import { Theme, Type, Icons, Icon, Button, ButtonKind, TipLayer, Toast, ToastKind } from "@vibeware";
+import { AboutDialog, CheckRow } from "brand.slint";
+import { TopBar } from "topbar.slint";
+import { FindingList } from "findings.slint";
+import { DetailPanel } from "detail.slint";
+import { JournalDialog } from "journal.slint";
+import { ConfirmDialog, CleanDialog, SaveDialog } from "dialogs.slint";
+import { AppIcons } from "app-icons.slint";
+import { FindRow, ChipItem, DetailInfo, DetailPair, ActionItem, JournalRow, ConfirmInfo, CleanInfo, SiteRow, SaveInfo } from "types.slint";
+
+export { FindRow, ChipItem, DetailInfo, DetailPair, ActionItem, JournalRow, ConfirmInfo, CleanInfo, SiteRow, SaveInfo }
+// The tooltip layer's state, read by the window tests (a disabled button's tip, X15A11Y-5).
+export { Tips } from "@vibeware";
+
+export struct ToastItem {
+    id: int,
+    text: string,
+    kind: ToastKind,
+    action: string,
+}
+
+export component AppWindow inherits Window {
+    title: "VibeScamCheck";
+    icon: @image-url("../assets/app-128.png");
+    preferred-width: 1140px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 580px;
+    // The list's colour: it covers most of the window (one fill per frame, VIBEWARE.md). The
+    // bars draw their own.
+    background: Theme.surface;
+    default-font-family: Type.ui;
+    default-font-size: Type.small;
+    default-font-weight: Type.regular;
+
+    in property <string> version;
+    in property <string> status-left;
+    in property <string> status-right;
+    in property <[ToastItem]> toasts;
+    in-out property <bool> about-open;
+    in-out property <bool> journal-open;
+    in property <ConfirmInfo> confirm;
+    in property <CleanInfo> clean;
+    in property <[SiteRow]> clean-sites;
+    in property <SaveInfo> save;
+    in-out property <string> save-customer;
+    in-out property <string> save-tech;
+    // The remote-access list's date, and whether it is older than six months (then said under
+    // the summary; it was About's extra line).
+    in property <string> list-line;
+    in property <bool> list-warn;
+    property <bool> dialog-open: root.about-open || root.journal-open || root.confirm.shown || root.clean.shown || root.save.shown;
+
+    // ---- the bar ----
+    in property <bool> scanning;
+    in property <bool> busy;
+    in property <bool> has-report;
+    in property <string> portable;
+    in property <string> full-tip;
+    in property <int> period: 2;
+
+    // ---- the summary, the admin bar, the list, the detail ----
+    in property <string> summary;
+    in property <int> summary-tone;
+    in property <string> checked-line;
+    in property <string> admin-text;
+    in property <bool> admin-busy;
+    in property <[FindRow]> rows;
+    in property <string> rows-empty;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+    in property <DetailInfo> detail;
+    in property <[DetailPair]> detail-pairs;
+    in property <[ActionItem]> detail-actions;
+
+    // ---- the journal ----
+    in property <[JournalRow]> journal-rows;
+    in property <string> journal-note;
+    in property <bool> journal-can-undo;
+    in property <string> journal-undo-tip;
+    in property <bool> journal-can-undo-all;
+    in property <bool> journal-has-backup;
+    in property <string> journal-backup-tip: "The browser files as they were before the clean-up";
+    in property <bool> journal-has-backups;
+
+    // About's version line and its install check (the controller's words and states).
+    in property <string> about-line;
+    in property <[CheckRow]> check-rows;
+    in property <bool> checking;
+    in property <bool> checked;
+
+    callback toggle-theme();
+    // About: "Check this install" pressed (the controller runs it on a worker, once at a time),
+    // and the website link.
+    callback check-install();
+    callback open-site();
+    callback toast-action(int);
+    callback toast-dismissed(int);
+    // A dialog closed: toasts behind it get their full time again (a toast in sight but out of
+    // reach must not expire).
+    callback dialogs-closed();
+    callback copy-text(string) -> bool;
+    callback scan();
+    callback full-scan();
+    callback period-changed(int);
+    callback open-journal();
+    callback copy-report() -> bool;
+    callback save-sheet();
+    callback row-clicked(int);
+    callback detail-act(int);
+    callback detail-keep();
+    callback detail-unkeep();
+    callback apply();
+    callback discard();
+    callback journal-picked(string);
+    // Up/Down/Home/End in the journal's list (a step, or a big one for Home/End): the row now
+    // picked, -1 when there is none.
+    callback journal-moved(int) -> int;
+    callback journal-undo();
+    callback journal-undo-all();
+    callback journal-open-backup();
+    callback journal-delete-backups();
+    callback confirm-ok();
+    callback confirm-cancel();
+    callback clean-site-toggled(int);
+    callback clean-stop-toggled();
+    callback clean-end();
+    callback clean-go();
+    callback clean-open-settings();
+    callback clean-cancel();
+    callback save-go();
+    callback save-cancel();
+    // A key nothing focused took: Up/Down, Home/End, PageUp/PageDown, F5. True when Rust used it.
+    callback key(string, bool, bool) -> bool;
+
+    public function focus-list() {
+        list.focus-list();
+    }
+
+    changed dialog-open => {
+        if (!self.dialog-open) {
+            root.dialogs-closed();
+            list.focus-list();
+        }
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        // The window's key catcher is no Tab stop: a Tab past a dialog's last button must not land
+        // here, where Escape would not reach the dialog (About v2 has three stops; 2026-11-04).
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (!root.dialog-open && root.key(e.text, e.modifiers.control, e.modifiers.shift)) {
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            TopBar {
+                scanning: root.scanning;
+                busy: root.busy;
+                has-report: root.has-report;
+                portable: root.portable;
+                full-tip: root.full-tip;
+                period: root.period;
+                inert: root.dialog-open;
+                scan => { root.scan(); }
+                full-scan => { root.full-scan(); }
+                period-changed(i) => { root.period-changed(i); }
+                journal => { root.open-journal(); }
+                copy-report => { root.copy-report() }
+                save-sheet => { root.save-sheet(); }
+                toggle-theme => { root.toggle-theme(); }
+                about => { root.about-open = true; }
+            }
+
+            // The summary: what was found (or that nothing on the list turned up), then what was
+            // checked and what could not be read.
+            Rectangle {
+                min-height: sum.preferred-height;
+                background: Theme.bg;
+                sum := VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 2px;
+                    Text {
+                        text: root.summary;
+                        font-size: Type.small;
+                        font-weight: Type.strong;
+                        color: root.summary-tone == 3 ? Theme.danger-text : root.summary-tone == 2 ? Theme.warn-text : Theme.ink;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        min-height: self.preferred-height;
+                        accessible-role: text;
+                        accessible-label: "Summary";
+                        accessible-description: root.summary;
+                    }
+                    if root.checked-line != "": Text {
+                        text: root.checked-line;
+                        font-size: Type.small;
+                        color: Theme.ink-3;
+                        overflow: elide;
+                        min-width: 0px;
+                        accessible-role: text;
+                        accessible-label: "Checked";
+                        accessible-description: root.checked-line;
+                    }
+                    if root.list-warn: Text {
+                        text: root.list-line;
+                        font-size: Type.small;
+                        color: Theme.warn-text;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        min-height: self.preferred-height;
+                        accessible-role: text;
+                        accessible-label: "Remote-access list";
+                        accessible-description: root.list-line;
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+            }
+
+            // The admin bar: changes waiting for administrator rights.
+            if root.admin-text != "": Rectangle {
+                height: 40px;
+                background: Theme.accent-soft;
+                accessible-role: groupbox;
+                accessible-label: "Administrator changes";
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { path: AppIcons.shield; tint: Theme.accent; }
+                    }
+                    Text {
+                        text: root.admin-text;
+                        font-size: Type.small;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Apply";
+                            icon: AppIcons.shield;
+                            kind: ButtonKind.primary;
+                            // The session note was About's: the helper reports to this user only.
+                            tooltip: "One Windows prompt for administrator rights per kind of change. Run VibeScamCheck in an administrator's own session: another account's password at the prompt won't work.";
+                            enabled: !root.admin-busy;
+                            inert: root.dialog-open;
+                            clicked => { root.apply(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Discard";
+                            kind: ButtonKind.ghost;
+                            enabled: !root.admin-busy;
+                            inert: root.dialog-open;
+                            clicked => { root.discard(); }
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+            }
+
+            list := FindingList {
+                vertical-stretch: 1;
+                min-height: 140px;
+                rows: root.rows;
+                empty-text: root.rows-empty;
+                scroll-to: root.scroll-to;
+                scroll-seq: root.scroll-seq;
+                inert: root.dialog-open;
+                row-clicked(i) => { root.row-clicked(i); }
+                key(t, c, s) => { root.key(t, c, s) }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+            DetailPanel {
+                height: 230px;
+                d: root.detail;
+                pairs: root.detail-pairs;
+                actions: root.detail-actions;
+                busy: root.busy;
+                inert: root.dialog-open;
+                act(i) => { root.detail-act(i); }
+                keep => { root.detail-keep(); }
+                unkeep => { root.detail-unkeep(); }
+            }
+
+            // ---- the status line ----
+            Rectangle {
+                height: 26px;
+                background: Theme.bg;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: root.status-left;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                    Text {
+                        text: root.status-right;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Toasts, bottom right, newest at the bottom, above the status line. In sight behind a
+    // dialog (under its scrim), out of the Tab order there.
+    VerticalLayout {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - 40px;
+        width: 380px;
+        height: self.preferred-height;
+        spacing: 8px;
+        for t in root.toasts: Toast {
+            text: t.text;
+            kind: t.kind;
+            action: t.action;
+            inert: root.dialog-open;
+            action-clicked => { root.toast-action(t.id); }
+            dismissed => { root.toast-dismissed(t.id); }
+            copy => { root.copy-text(t.text) }
+        }
+    }
+
+    if root.journal-open: JournalDialog {
+        width: root.width;
+        height: root.height;
+        rows: root.journal-rows;
+        note: root.journal-note;
+        can-undo: root.journal-can-undo;
+        undo-tip: root.journal-undo-tip;
+        can-undo-all: root.journal-can-undo-all;
+        has-backup: root.journal-has-backup;
+        backup-tip: root.journal-backup-tip;
+        has-backups: root.journal-has-backups;
+        busy: root.busy;
+        picked(id) => { root.journal-picked(id); }
+        moved(d) => { root.journal-moved(d) }
+        undo => { root.journal-undo(); }
+        undo-all => { root.journal-undo-all(); }
+        open-backup => { root.journal-open-backup(); }
+        delete-backups => { root.journal-delete-backups(); }
+        closed => { root.journal-open = false; }
+    }
+
+    if root.confirm.shown: ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        c: root.confirm;
+        ok => { root.confirm-ok(); }
+        cancel => { root.confirm-cancel(); }
+    }
+
+    if root.clean.shown: CleanDialog {
+        width: root.width;
+        height: root.height;
+        c: root.clean;
+        sites: root.clean-sites;
+        busy: root.busy;
+        site-toggled(i) => { root.clean-site-toggled(i); }
+        stop-toggled => { root.clean-stop-toggled(); }
+        end-processes => { root.clean-end(); }
+        clean => { root.clean-go(); }
+        open-settings => { root.clean-open-settings(); }
+        cancel => { root.clean-cancel(); }
+    }
+
+    if root.save.shown: SaveDialog {
+        width: root.width;
+        height: root.height;
+        s: root.save;
+        customer <=> root.save-customer;
+        tech <=> root.save-tech;
+        save => { root.save-go(); }
+        cancel => { root.save-cancel(); }
+    }
+
+    if root.about-open: AboutDialog {
+        width: root.width;
+        height: root.height;
+        line: root.about-line;
+        rows: root.check-rows;
+        checking: root.checking;
+        checked: root.checked;
+        check => { root.check-install(); }
+        open-site => { root.open-site(); }
+        closed => { root.about-open = false; }
+    }
+
+    TipLayer {
+        width: root.width;
+        height: root.height;
+    }
+}

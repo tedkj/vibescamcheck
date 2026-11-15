@@ -1,0 +1,212 @@
+# Checked 2026-10-22
+#
+# VibeScamCheck's list of remote-access tools. One section per tool; keys, each repeatable:
+#   signer      the exact Authenticode signer name (the main match: a renamed exe keeps it)
+#   exe         a file-name glob, lower case (catches unsigned and broken copies)
+#   service     a service-name glob
+#   uninstall   the start of an Uninstall entry's DisplayName
+#   package     a Store package family name
+#   unattended  file-contains <path with %vars%> | <text>
+#               reg-value <HKLM\key or HKCU\key> | <value name>
+#               service-arg <service glob> | <query key of its image path>
+#   why         a text key into src/findings_text.rs
+# The parser is strict: an unknown key or a malformed line fails the build's tests.
+#
+# A signer is listed only when the company makes nothing but remote-access tools (Google,
+# Microsoft, Zoho, LogMeIn and GoTo sign other programs too: their tools match by name).
+# Verified on a real install (2026-10-22): AnyDesk 9.6.9's signer, exe, service and Uninstall
+# entry (read on Ted's PC, read only), and its unattended-access password line in system.conf
+# (Windows Sandbox: installed offline from a copy, `--set-password` writes
+# `ad.security.permission_profiles._unattended_access.pwd`; older versions wrote
+# `ad.anynet.pwd_hash`, not verified, not shipped). Every other
+# name is from the vendors' own documentation and download pages as known on that date.
+# Unattended-access hints not verified on a real install are not shipped (TeamViewer's
+# SecurityPasswordAES / PermanentPassword, RustDesk's RustDesk.toml password).
+
+[AnyDesk]
+signer AnyDesk Software GmbH
+signer philandro Software GmbH
+exe anydesk*.exe
+service anydesk*
+uninstall AnyDesk
+unattended file-contains %ProgramData%\AnyDesk\system.conf | ad.security.permission_profiles._unattended_access.pwd=
+why remote-tool
+
+[TeamViewer]
+signer TeamViewer Germany GmbH
+signer TeamViewer GmbH
+exe teamviewer*.exe
+exe tv_w32.exe
+exe tv_x64.exe
+service teamviewer*
+uninstall TeamViewer
+why remote-tool
+
+[UltraViewer]
+signer DucFabulous Co,ltd
+exe ultraviewer*.exe
+service ultraviewservice
+uninstall UltraViewer
+why remote-tool
+
+[ScreenConnect / ConnectWise Control]
+signer ConnectWise, LLC
+signer ConnectWise, Inc.
+exe screenconnect*.exe
+exe connectwisecontrol*.exe
+service screenconnect client (*)
+uninstall ScreenConnect Client
+unattended service-arg screenconnect client (*) | h
+why remote-tool
+
+[RustDesk]
+signer PURSLANE
+exe rustdesk*.exe
+service rustdesk
+uninstall RustDesk
+why remote-tool
+
+[Splashtop]
+signer Splashtop Inc.
+exe splashtop*.exe
+exe srserver.exe
+exe srservice.exe
+exe srmanager.exe
+exe strwinclt.exe
+service splashtopremoteservice
+uninstall Splashtop
+why remote-tool
+
+[LogMeIn and GoTo (Resolve, GoToAssist)]
+exe logmein*.exe
+exe lmi_*.exe
+exe gotoassist*.exe
+exe g2ax_*.exe
+exe goto.resolve*.exe
+exe gotoresolve*.exe
+service logmein
+service lmiguardiansvc
+service gotoassist*
+service goto resolve*
+uninstall LogMeIn
+uninstall GoToAssist
+uninstall GoTo Resolve
+why remote-tool
+
+[Supremo]
+signer NANOSYSTEMS S.R.L.
+exe supremo*.exe
+service supremoservice
+uninstall Supremo
+why remote-tool
+
+[AeroAdmin]
+exe aeroadmin*.exe
+service aeroadmin*
+uninstall AeroAdmin
+why remote-tool
+
+[HopToDesk]
+exe hoptodesk*.exe
+service hoptodesk
+uninstall HopToDesk
+why remote-tool
+
+[NetSupport Manager]
+signer NetSupport Ltd
+exe client32.exe
+exe pcictlui.exe
+service client32
+uninstall NetSupport Manager
+why remote-tool
+
+[SimpleHelp]
+signer SimpleHelp Ltd
+exe simplehelp*.exe
+exe simpleservice.exe
+exe remote access.exe
+service simplehelp*
+uninstall SimpleHelp
+why remote-tool
+
+[Atera]
+signer Atera Networks Ltd
+exe ateraagent.exe
+service ateraagent
+uninstall AteraAgent
+why remote-rmm
+
+[NinjaOne]
+signer NinjaRMM LLC
+exe ninjarmmagent*.exe
+service ninjarmmagent
+uninstall NinjaRMMAgent
+why remote-rmm
+
+[Chrome Remote Desktop host]
+exe remoting_host.exe
+exe remoting_desktop.exe
+service chromoting
+uninstall Chrome Remote Desktop Host
+why remote-tool
+
+[Zoho Assist]
+exe zohoassist*.exe
+exe zaservice.exe
+exe za_connect*.exe
+service zoho assist*
+uninstall Zoho Assist
+why remote-tool
+
+[Remote Utilities]
+signer Remote Utilities LLC
+exe rutserv.exe
+exe rfusclient.exe
+exe rutview.exe
+service rmanservice
+uninstall Remote Utilities
+why remote-tool
+
+[Ammyy Admin]
+exe aa_v*.exe
+exe ammyy*.exe
+service ammyyadmin
+why remote-tool
+
+[DWService]
+exe dwagent*.exe
+exe dwagsvc.exe
+service dwagent
+uninstall DWAgent
+why remote-tool
+
+[TightVNC]
+signer GlavSoft LLC
+exe tvnserver.exe
+exe tvnviewer.exe
+service tvnserver
+uninstall TightVNC
+why remote-vnc
+
+[UltraVNC]
+signer uvnc bvba
+exe winvnc*.exe
+exe ultravnc*.exe
+service uvnc_service
+uninstall UltraVNC
+why remote-vnc
+
+[RealVNC]
+signer RealVNC Ltd
+exe vncserver*.exe
+exe vncagent.exe
+exe vncviewer*.exe
+service vncserver
+uninstall VNC Server
+uninstall RealVNC
+why remote-vnc
+
+[Quick Assist]
+package MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe
+exe quickassist.exe
+why quick-assist

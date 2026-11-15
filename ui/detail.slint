@@ -1,0 +1,156 @@
+// The detail panel for the selected finding: what it is and how serious, its actions as
+// buttons (with "Keep on this PC"), why it matters, and every raw fact. Long values wrap; one
+// accessibility node per field.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Type, Button, ButtonKind } from "@vibeware";
+import { DetailInfo, DetailPair, ActionItem } from "types.slint";
+
+component FieldRow inherits Rectangle {
+    in property <DetailPair> p;
+    accessible-role: list-item;
+    accessible-label: p.key;
+    accessible-description: p.value;
+    min-height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding-top: 2px;
+        padding-bottom: 2px;
+        spacing: 12px;
+        Text {
+            width: 132px;
+            text: root.p.key;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+            accessible-role: none;
+        }
+        Text {
+            text: root.p.value;
+            font-family: root.p.mono ? Type.mono : Type.ui;
+            font-size: Type.small;
+            color: root.p.tone == 3 ? Theme.danger-text : root.p.tone == 2 ? Theme.warn-text : Theme.ink-2;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            min-height: self.preferred-height;
+            accessible-role: none;
+        }
+    }
+}
+
+export component DetailPanel inherits Rectangle {
+    in property <DetailInfo> d;
+    in property <[DetailPair]> pairs;
+    in property <[ActionItem]> actions;
+    in property <bool> busy;
+    in property <bool> inert;
+    callback act(int);
+    callback keep();
+    callback unkeep();
+
+    // No background: the window's own is under it (one fill per region).
+    accessible-role: groupbox;
+    accessible-label: "Details";
+
+    if !root.d.shown: Text {
+        text: "Pick a finding to see what it is, why it matters and what can be done.";
+        font-size: Type.small;
+        color: Theme.ink-3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.d.shown: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        padding-top: 10px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        VerticalLayout {
+            width: 250px;
+            spacing: 6px;
+            alignment: start;
+            // At most two lines (a long name is in full among the fields).
+            Text {
+                text: root.d.title;
+                font-size: Type.body;
+                font-weight: Type.strong;
+                color: Theme.ink;
+                wrap: word-wrap;
+                overflow: elide;
+                height: min(self.preferred-height, 40px);
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.d.severity;
+                    font-size: Type.small;
+                    font-weight: Type.strong;
+                    color: root.d.sev == 0 ? Theme.danger-text : root.d.sev == 1 ? Theme.warn-text : root.d.sev == 3 ? Theme.accent : Theme.ink-3;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if root.d.keep != "": Button {
+                    text: root.d.keep;
+                    kind: ButtonKind.ghost;
+                    tooltip: root.d.keep-ok ? "Kept findings move to Kept, and the sheet lists them as kept on purpose" : "Keep is offered once the signature check has read its files";
+                    enabled: root.d.keep-ok && !root.busy;
+                    inert: root.inert;
+                    clicked => { root.keep(); }
+                }
+            }
+            if root.d.unkeep != "": HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: root.d.unkeep;
+                    kind: ButtonKind.ghost;
+                    tooltip: "It is judged afresh, as if it was never kept";
+                    enabled: !root.busy;
+                    inert: root.inert;
+                    clicked => { root.unkeep(); }
+                }
+            }
+            for a[i] in root.actions: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: a.label;
+                    tooltip: a.tip;
+                    kind: ButtonKind.secondary;
+                    enabled: a.enabled && !root.busy;
+                    inert: root.inert;
+                    clicked => { root.act(i); }
+                }
+            }
+            if root.d.note != "": Text {
+                text: root.d.note;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                wrap: word-wrap;
+                min-height: self.preferred-height;
+            }
+        }
+        sv := ScrollView {
+            horizontal-stretch: 1;
+            content-width: self.visible-width;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: sv.visible-width - 10px;
+                spacing: 2px;
+                alignment: start;
+                if root.d.why != "": Text {
+                    text: root.d.why;
+                    font-size: Type.small;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                    min-height: self.preferred-height;
+                    accessible-role: text;
+                    accessible-label: "Why it matters";
+                    accessible-description: root.d.why;
+                }
+                Rectangle { height: 6px; }
+                for p in root.pairs: FieldRow { p: p; }
+            }
+        }
+    }
+}

@@ -1,0 +1,191 @@
+// The top bar: Scan, the look-back period, Full scan, the Portable chip, Save sheet, Journal,
+// Copy report, theme and About. It draws; Rust decides.
+
+import { Theme, Type, Icons, Icon, Button, ButtonKind, IconButton, Chamfer, TipArea, Select } from "@vibeware";
+import { Brand } from "brand.slint";
+import { AppIcons } from "app-icons.slint";
+
+// "Portable": the app keeps its things beside the exe (tooltip: the folder).
+component PortableChip inherits Rectangle {
+    in property <string> tip;
+    height: 20px;
+    width: row.preferred-width + 14px;
+    accessible-role: text;
+    accessible-label: "Portable";
+    accessible-description: root.tip;
+    Chamfer {
+        width: 100%;
+        height: 100%;
+        cut: 5px;
+        fill: Theme.accent-soft;
+        stroke: Theme.accent.with-alpha(0.7);
+    }
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            Icon { path: AppIcons.stick; tint: Theme.accent; }
+        }
+        Text {
+            text: "Portable";
+            font-size: Type.small;
+            color: Theme.accent;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    TipArea { tooltip: root.tip; }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> scanning;
+    in property <bool> busy;
+    in property <bool> has-report;
+    in property <string> portable;
+    in property <string> full-tip;
+    in property <int> period;
+    in property <bool> inert;
+    callback scan();
+    callback full-scan();
+    callback period-changed(int);
+    callback journal();
+    callback copy-report() -> bool;
+    callback save-sheet();
+    callback toggle-theme();
+    callback about();
+
+    height: 48px;
+    background: Theme.bg;
+
+    property <bool> copied;
+    settle := Timer {
+        interval: 1500ms;
+        running: false;
+        triggered => {
+            root.copied = false;
+            self.running = false;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        Brand { horizontal-stretch: 0; }
+        if root.portable != "": VerticalLayout {
+            alignment: center;
+            PortableChip { tip: root.portable; }
+        }
+        Rectangle { width: 6px; }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Scan";
+                icon: Icons.refresh;
+                kind: ButtonKind.primary;
+                tooltip: "Look at every place again (F5)";
+                enabled: !root.scanning && !root.busy;
+                inert: root.inert;
+                clicked => { root.scan(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Select {
+                width: 132px;
+                label: "Look back";
+                options: ["Last 1 day", "Last 7 days", "Last 14 days", "Last 30 days", "Last 90 days"];
+                selected: root.period;
+                controlled: true;
+                inert: root.inert;
+                changed(i) => { root.period-changed(i); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Full scan";
+                icon: AppIcons.shield;
+                kind: ButtonKind.secondary;
+                tooltip: root.full-tip;
+                enabled: !root.scanning && !root.busy;
+                inert: root.inert;
+                clicked => { root.full-scan(); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Save sheet";
+                icon: AppIcons.save;
+                kind: ButtonKind.ghost;
+                tooltip: "The findings sheet for the customer, as a web page to print";
+                enabled: root.has-report;
+                inert: root.inert;
+                clicked => { root.save-sheet(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Journal";
+                icon: AppIcons.journal;
+                kind: ButtonKind.ghost;
+                tooltip: "Every change made on this PC, with Undo";
+                inert: root.inert;
+                clicked => { root.journal(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.copied ? Icons.check : Icons.copy;
+                label: root.copied ? "Copied" : "Copy report";
+                tooltip: "Copy the technician's report as text";
+                enabled: root.has-report;
+                inert: root.inert;
+                enter-presses: false;
+                clicked => {
+                    if (root.copy-report()) {
+                        root.copied = true;
+                        settle.running = true;
+                        settle.restart();
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.theme;
+                label: "Theme";
+                tooltip: Theme.dark ? "Light theme" : "Dark theme";
+                inert: root.inert;
+                clicked => { root.toggle-theme(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.info;
+                label: "About";
+                tooltip: "About VibeScamCheck";
+                inert: root.inert;
+                clicked => { root.about(); }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}

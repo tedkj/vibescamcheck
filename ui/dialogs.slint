@@ -1,0 +1,252 @@
+// The dialogs a finding's action opens: a yes/no before a change (Uninstall, the Recycle Bin),
+// the notification cleaner for one profile, and Save sheet (customer, tech line).
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Type, Button, ButtonKind, Dialog, Checkbox, Field } from "@vibeware";
+import { ConfirmInfo, CleanInfo, SiteRow, SaveInfo } from "types.slint";
+
+export component ConfirmDialog {
+    in property <ConfirmInfo> c;
+    callback ok();
+    callback cancel();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: root.c.title;
+        dialog-width: min(root.width - 48px, 520px);
+        // Every confirm here changes the PC (uninstall, Recycle Bin, switch off): Enter does not
+        // press OK, only a click or the focused button does (copy-ux M3).
+        enter-accepts: false;
+        cancelled => { root.cancel(); }
+        accepted => { root.ok(); }
+        Text {
+            text: root.c.body;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+        if root.c.detail != "": Rectangle {
+            min-height: d.preferred-height + 12px;
+            background: Theme.surface-2;
+            d := Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: root.c.detail;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: Theme.ink;
+                wrap: word-wrap;
+                min-width: 0px;
+                vertical-alignment: center;
+            }
+        }
+        if root.c.list != "": Rectangle {
+            height: min(lt.preferred-height + 12px, 220px);
+            background: Theme.surface-2;
+            sv := ScrollView {
+                content-width: self.visible-width;
+                content-height: lt.preferred-height + 12px;
+                lt := Text {
+                    x: 8px;
+                    y: 6px;
+                    width: sv.visible-width - 16px;
+                    text: root.c.list;
+                    font-family: Type.mono;
+                    font-size: Type.small;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: root.c.cancel != "" ? root.c.cancel : "Cancel";
+                kind: ButtonKind.ghost;
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: root.c.ok;
+                kind: root.c.danger ? ButtonKind.danger : ButtonKind.primary;
+                clicked => { root.ok(); }
+            }
+        }
+    }
+}
+
+component SiteLine inherits Rectangle {
+    in property <SiteRow> s;
+    callback toggled();
+    height: 26px;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            Checkbox {
+                text: root.s.origin;
+                checked: root.s.ticked;
+                controlled: true;
+                toggled => { root.toggled(); }
+            }
+        }
+        Text {
+            text: root.s.when;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component CleanDialog {
+    in property <CleanInfo> c;
+    in property <[SiteRow]> sites;
+    in property <bool> busy;
+    callback site-toggled(int);
+    callback stop-toggled();
+    callback end-processes();
+    callback clean();
+    callback open-settings();
+    callback cancel();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: root.c.title;
+        dialog-width: min(root.width - 48px, 560px);
+        enter-accepts: false;
+        cancelled => { root.cancel(); }
+        Text {
+            text: "Each ticked site is blocked, so it cannot ask again. Untick a site you want to keep (a messaging site, say). The browser's files are backed up first, and the Journal can undo it.";
+            font-size: Type.small;
+            color: Theme.ink-2;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+        Rectangle {
+            height: min(root.height - 340px, max(60px, root.sites.length * 26px + 4px));
+            border-width: 1px;
+            border-color: Theme.line;
+            ListView {
+                for s in root.sites: SiteLine {
+                    s: s;
+                    toggled => { root.site-toggled(s.id); }
+                }
+            }
+        }
+        Checkbox {
+            text: "Stop all sites from asking";
+            checked: root.c.stop-asking;
+            controlled: true;
+            toggled => { root.stop-toggled(); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.c.state;
+                font-size: Type.small;
+                color: root.c.state-tone == 3 ? Theme.danger-text : root.c.state-tone == 2 ? Theme.warn-text : root.c.state-tone == 1 ? Theme.ink-3 : Theme.ok-text;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                min-height: self.preferred-height;
+            }
+            if root.c.end != "": VerticalLayout {
+                alignment: center;
+                Button {
+                    text: root.c.end;
+                    kind: ButtonKind.secondary;
+                    enabled: !root.busy;
+                    clicked => { root.end-processes(); }
+                }
+            }
+        }
+        if root.c.note != "": Text {
+            text: root.c.note;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: "Open notification settings";
+                kind: ButtonKind.ghost;
+                tooltip: "The browser's own page, to do it by hand";
+                enabled: !root.busy;
+                clicked => { root.open-settings(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "Cancel";
+                kind: ButtonKind.ghost;
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Clean up";
+                kind: ButtonKind.primary;
+                enabled: root.c.can-clean && !root.busy;
+                clicked => { root.clean(); }
+            }
+        }
+    }
+}
+
+export component SaveDialog {
+    in property <SaveInfo> s;
+    in-out property <string> customer;
+    in-out property <string> tech;
+    callback save();
+    callback cancel();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: "Save the findings sheet";
+        dialog-width: min(root.width - 48px, 460px);
+        cancelled => { root.cancel(); }
+        accepted => { root.save(); }
+        Text {
+            text: "A web page to print or keep: in plain words for the customer, then the details for the technician. It is opened in your browser when it is saved.";
+            font-size: Type.small;
+            color: Theme.ink-2;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+        Field {
+            a11y-name: "Customer name";
+            placeholder: "Customer name (optional, never saved)";
+            text <=> root.customer;
+        }
+        Field {
+            a11y-name: "Technician line";
+            placeholder: "Technician line (remembered), e.g. your name · phone";
+            text <=> root.tech;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: "Cancel";
+                kind: ButtonKind.ghost;
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Save…";
+                kind: ButtonKind.primary;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
