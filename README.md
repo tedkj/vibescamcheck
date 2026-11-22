@@ -24,7 +24,8 @@ the place again right before it acts.
 - **Switch off** a startup entry the way Task Manager does, **Disable** a service, **Uninstall** a
   program with its own uninstaller, or move a loose copy to the Recycle Bin.
 - Steps that need administrator rights (machine-wide startup entries, services, browser policies)
-  go through a short-lived helper, one Windows prompt per step. The app itself never runs
+  go through a short-lived helper, one Windows prompt per kind of change (several services
+  switched off together share one). The app itself never runs
   elevated.
 - Its settings live in `%APPDATA%\com.tedkj.vibescamcheck`, its journal and backups in
   `%LOCALAPPDATA%\com.tedkj.vibescamcheck`. On a USB stick (or with a file named `portable` beside
