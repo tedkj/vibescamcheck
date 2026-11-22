@@ -8,7 +8,7 @@ pub fn why(key: &str) -> Option<&'static str> {
         "remote-tool" => "A remote-access program lets someone else see and control this PC over the internet. Scammers talk people into installing one (\"Microsoft\", \"your bank\") and then empty accounts or leave more programs behind. Keep it only if you know who uses it.",
         "remote-rmm" => "A remote-management agent lets an IT company control this PC at any time, without asking. Businesses use these; on a home PC it belongs only if you know which company put it there.",
         "remote-vnc" => "VNC lets someone see and control this PC over the network. Keep it only if you set it up yourself or know who did.",
-        "quick-assist" => "Quick Assist is Windows' own remote help: anyone you give its code to can see and control this PC. Scammers use it in fake \"Microsoft support\" calls, and Microsoft advises removing it when nobody in the house uses it.",
+        "quick-assist" => "Quick Assist is Windows' own remote help: anyone you give its code to can see and control this PC. Scammers use it in fake \"Microsoft support\" calls, and Microsoft advises removing it where it is not used.",
         "quick-assist-running" => "Quick Assist is running right now: someone may be watching or controlling this PC at this moment. Close it unless you started it with someone you trust.",
         "added-unsigned" => "It was added recently and nobody vouches for it: it has no valid signature. Find out what it is before you keep it.",
         "added-broken" => "It was added recently and its signature does not check out: the file was changed after it was signed, or Windows does not trust the certificate. Treat it as dangerous until you know better.",

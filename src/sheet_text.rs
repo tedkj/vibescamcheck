@@ -66,7 +66,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("remote_portable", "a loose copy sits in Downloads, on the Desktop or in Temp"),
     ("and", "and"),
     ("qa_running", "Quick Assist is running now: someone can see and control this PC right now."),
-    ("qa_installed", "Quick Assist is installed. Microsoft advises removing it if nobody in the house uses it."),
+    ("qa_installed", "Quick Assist is installed. Microsoft advises removing it where it is not used."),
     ("added_program", "The program “{0}” was installed recently"),
     ("added_service", "The service “{0}” was added recently"),
     ("added_task", "The scheduled task “{0}” was added recently"),
