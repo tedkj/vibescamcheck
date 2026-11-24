@@ -249,7 +249,7 @@ const START: Cmd = Cmd {
     examples: &["start scan --days 7 --sheet C:\\Temp\\scam-check.html"],
     result: "summary; run { id, file, pid, pid_started (the process's start, ms since 1970: with pid it names the process), started } . start answers only once the background copy holds its place, so ok means the scan has begun.",
     notes: &[
-        "A background copy of VibeScamCheck-cli.exe does the scan (no window, not tied to the caller). Its file holds the scan's document (as scan answers, plus state (waiting | running | done | stopped | failed), run and progress), rewritten whole at least every 5 seconds. Run files live in the app's runs folder (or at start's --out) and go after 30 days.",
+        "A background copy of VibeScamCheck-cli.exe does the scan (no window, not tied to the caller). Its file holds the scan's document (as scan answers, plus state (waiting | running | done | stopped | failed), run and progress), rewritten whole at least every 5 seconds. Run files live in the app's runs folder (or at start's --out) and go after 30 days. While a run is going its file is replaced whole now and then: a reader that finds it missing for an instant should try once more. A link at VibeScamCheck's own runs folder refuses background runs (error.state link).",
         "One background scan at a time: a second start is refused with error busy (state cap) and the live run's id in error.items.",
         "The customer's name (--customer) goes to the background copy on its command line, never into its run file.",
     ],
@@ -292,6 +292,8 @@ const DETACHED: Cmd = Cmd {
 const STATES: &[&str] = &[
     "scan_incomplete", "not_finished", "not_run_file", "ended_unfinished", "waiting", "running", "done", "stopped", "failed", "gone", "cap", "live_run", "relative_place", "bad_body", "bad_name", "bad_config", "bad_settle", "ended_at_start", "lock_broken", "slot_broken", "moved", "needs_admin",
     "not_begun", "not_ended", "not_ours", "not_prepared", "other_build", "pending", "place_refused", "place_unpinned", "record_broken",
+    // the run module's refusals of a runs folder that cannot be held as itself (`cli_guard::WALK_STATES`)
+    "network", "odd_name", "placeholder", "too_deep",
 ];
 
 /// VibeScamCheck's command line as `cli_core` takes it.
@@ -689,7 +691,7 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
         Line::Journal { private } => Ok(journal(private, call, svc)),
         Line::Status(arg) => status(&arg, svc),
         Line::Stop(id) => return stop(&id, svc),
-        Line::Runs(limit) => Ok(runs(limit, svc)),
+        Line::Runs(limit) => runs(limit, svc),
     };
     match r {
         Ok(j) => Outcome::ok(j),
@@ -3038,11 +3040,13 @@ fn stop_said(state: Option<RunState>) -> String {
     }
 }
 
-fn runs(limit: usize, svc: &Services) -> J {
+fn runs(limit: usize, svc: &Services) -> Result<J, Failure> {
     let cfg = svc.runs_config();
     let mut going = 0;
     let host = RunHost { svc };
-    let listing = cli_runs::list(&cfg, &host, limit, |id, file, run, held| {
+    // A runs folder that cannot be held as itself (a link) is refused, never listed as empty; one
+    // that is not there is no runs.
+    let listing = cli_runs::list_checked(&cfg, &host, limit, |id, file, run, held| {
         // A going run whose copy is gone is settled as it is listed (`settle_dead`: failed).
         let rewritten = run.stale(held) && run.pid.is_some() && matches!(settle_dead(&cfg, &host, id), Some(cli_runs::Settle::Rewritten(_)));
         let run = if rewritten { cli_runs::read_run(&cfg, &host, file).ok()? } else { run };
@@ -3055,10 +3059,10 @@ fn runs(limit: usize, svc: &Services) -> J {
         };
         let summary = r.get("summary").and_then(J::as_str).unwrap_or_default().to_string();
         Some(obj! { "id" => id, "file" => core::lossy_os(shown_place(file, svc).as_os_str()).0, "state" => state.word(), "stale" => stale, "started" => meta.started.as_str(), "findings" => findings, "summary" => summary })
-    });
+    })?;
     let summary = match (listing.total, listing.rows.len()) {
         (0, _) => "There are no runs.".to_string(),
         (t, n) => format!("{t} run{}; the newest {n} listed, {going} of them going on.", if t == 1 { "" } else { "s" }),
     };
-    J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))])
+    Ok(J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))]))
 }
