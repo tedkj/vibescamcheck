@@ -41,6 +41,10 @@ pub struct AdminInfo {
     pub profile_created: Option<i64>,
     /// No profile: the account never signed in on this PC.
     pub never: bool,
+    /// When its password was last set (Unix seconds, from its age): no later than the account was
+    /// made. None when not read. The window does not use it; the command line's rule for "a new
+    /// administrator account" does.
+    pub password_set: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,7 +102,9 @@ pub fn read(m: &dyn Machine) -> System {
                 let key = format!(r"{PROFILE_LIST}\{}", a.sid);
                 let folder = text(m, Hive::Machine, &key, "ProfileImagePath").ok().flatten().map(|p| PathBuf::from(cmdline::expand(&p, &|v| m.env(v))));
                 let created = folder.as_ref().and_then(|f| m.stat(f).ok().flatten()).and_then(|s| s.created).and_then(dates::unix_from_filetime);
-                AdminInfo { name: crate::text::clean(&a.name), sid: a.sid, never: folder.is_none(), profile_created: created }
+                let now = dates::unix_from_filetime(m.now());
+                let password_set = a.password_age.and_then(|age| Some(now? - i64::try_from(age).ok()?));
+                AdminInfo { name: crate::text::clean(&a.name), sid: a.sid, never: folder.is_none(), profile_created: created, password_set }
             })
             .collect()
     });

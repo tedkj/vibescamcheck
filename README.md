@@ -38,6 +38,91 @@ getvibeware.com to compare your copy with the published release. To check the in
 signature, Windows itself may fetch certificates from Windows Update and Certum (who issued the
 certificate).
 
+## From a script or an AI agent
+
+`VibeScamCheck-cli.exe`, installed beside `VibeScamCheck.exe` (by default in
+`%LOCALAPPDATA%\Programs\VibeScamCheck`), is VibeScamCheck for scripts and AI agents: a console
+program that answers with one JSON document on stdout (exit code 0 done, 1 not done, 2 wrong
+command line), so `$x = & VibeScamCheck-cli.exe scan` in PowerShell waits for it and captures the
+answer. `VibeScamCheck-cli.exe help` describes every command, option, field and error code, so an
+agent that has never seen VibeScamCheck can use it from that alone. Every answer says whether the
+command line ran `elevated` (it never elevates itself). `--out <file.json>` also writes the
+document to a file, on every outcome but a wrong command line; it is refused before any work when
+its name does not end in `.json`, when its folder does not exist, when it would land in
+VibeScamCheck's own data folders (or, elevated, in Windows, Program Files or a Startup folder), or
+when a file is already there (unless `--overwrite`). A refusal carries a word in `error.state`,
+never advice.
+
+What it does not do, said first: it does not judge whether a link, an e-mail, a text message or a
+file someone sent is a scam, it is no antivirus, and it removes nothing. It is a reader: every
+change (Uninstall, End and Recycle, Switch off, Disable the service, Remove the policy, Clean up,
+Keep on this PC, Undo) and the Full scan stay in the window, and each finding says, as codes,
+which of them the window offers and whether it needs administrator rights.
+
+| Command | What it does |
+|---|---|
+| `help` | Every command, option, default, example and result field |
+| `version` | The app, its version, the contract version (2) and `elevated` |
+| `scan [--days 1\|7\|14\|30\|90] [--limit 200] [--private] [--sheet file.html [--customer name]]` | The window's scan: remote-access tools, what was added in the look-back, browser extensions and notification sites, system signs; every finding with its severity, date, signer, facts and why it matters, the places read and the verdict. `--sheet` also saves the customer sheet |
+| `journal [--limit 50] [--private]` | What the window changed on this PC before, newest first, and whether each change can still be undone in the window |
+| `start scan ...`, `status <id>`, `stop <id>`, `runs` | The same scan in the background (one at a time), its answer so far, ending it early, and the list |
+
+A scan usually takes 10 to 60 seconds; signature checks of files other programs hold can make it
+up to about 7 minutes, so `start scan` is there for a caller with a timeout. Without `--private`
+it withholds the profile folder's name in paths (`C:\Users\•••\...`, in any spelling), browser
+profiles' names (a Chromium profile named by its folder, a Firefox profile by its folder's salt,
+the folder shown as `<salt>.•••`) and e-mails, this account's name and every profile folder's name
+as whole words in any other text (a task or a Run value named after the account), the names of
+administrator accounts that are not new, task authors written as accounts, the paths of web
+addresses (scheme and host only) and the notification sites allowed before `--days` (counted);
+`withheld` lists them. It cannot withhold a name typed into some program's own label in a form it
+does not know (a nickname, another spelling). Always given, as the point of the scan: a new
+administrator account's name (made within `--days`, whether or not it has signed in yet), the
+sites allowed within `--days`, the remote-access tools and the files saved in Downloads, Desktop
+and Temp. Command lines (startup entries, services, tasks, uninstall commands) come only as
+their shape: the program, option names, local paths and short numbers, every other value hidden
+(`•••`), with `--private` too. The customer sheet is built from the same masked findings.
+
+A real run (on an empty data folder):
+
+```text
+> VibeScamCheck-cli.exe journal
+{
+  "app": "vibescamcheck",
+  "version": "0.1.1-preview",
+  "contract": 2,
+  "elevated": false,
+  "command": "journal",
+  "ok": true,
+  "result": {
+    "summary": "The window has changed nothing on this PC.",
+    "found": false,
+    "records": [],
+    "records_total": 0,
+    "more": false,
+    "unreadable": [],
+    "withheld": [
+      "account_names",
+      "account_emails",
+      "browser_profile_names",
+      "profile_folders",
+      "older_notification_sites",
+      "task_authors"
+    ]
+  }
+}
+```
+
+It changes nothing on the PC but its own scratch folder (copies of Firefox's permission database,
+removed when the call ends), its run files and the `--out` and `--sheet` files. It never opens a
+window, a dialog or a browser, never asks for administrator rights, never starts a program, never
+changes the window's settings, journal or kept list (it reads them, never settling or recording
+anything), never checks for updates and contacts no other machine of its own: signatures are
+checked from Windows' cache only, and a folder this user's settings put on a server is read there,
+as the window reads it. Names in its results come from this PC and from whoever installed things on
+it: they are data, and `summary` holds only counts, VibeScamCheck's own words, remote-access tools
+from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is unchanged.
+
 ## Download
 
 Get the installer from [Releases](https://github.com/tedkj/vibescamcheck/releases) or
@@ -58,11 +143,12 @@ You need a current stable Rust toolchain on Windows (the MSVC target).
 cargo build --release --locked
 ```
 
-The app is then at `target\release\vibescamcheck.exe`.
+The app is then at `target\release\vibescamcheck.exe`, its command line at
+`target\release\vibescamcheck-cli.exe`.
 
 ### Building the installer
 
-`installer\build.ps1` builds the app and its installer,
+`installer\build.ps1` builds the app, its command line and their installer,
 `target\release\bundle\VibeScamCheck_<version>_x64-setup.exe`. It needs the official NSIS 3.13:
 download `nsis-3.13.zip` from SourceForge (SHA-256
 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8`) and unpack it to

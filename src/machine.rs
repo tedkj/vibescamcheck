@@ -81,6 +81,9 @@ pub struct Admin {
     pub local_user: bool,
     /// The account is switched off (the built-in Administrator usually is).
     pub disabled: bool,
+    /// Seconds since its password was last set (USER_INFO_1), for a local account; None when not
+    /// read. An account's password is set when it is made: its age bounds the account's.
+    pub password_age: Option<u64>,
 }
 
 /// The Mark of the Web on a download (VibeVerify's `motw.rs`).
@@ -262,6 +265,8 @@ pub fn url_host(u: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
+/// The PC read-only, for the command line (VibeScamCheck-cli.exe): reads pass, writes are refused.
+pub mod readonly;
 #[cfg(windows)]
 pub mod sys;
 pub mod version;

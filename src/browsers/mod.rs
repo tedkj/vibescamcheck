@@ -276,6 +276,10 @@ fn network_drive(letter: u8) -> bool {
 
 /// A folder is there (guarded: false when its share did not answer).
 pub(crate) fn is_dir(p: &Path) -> bool {
+    // The command line's folder gate first (a link: not followed, not there); the window has none.
+    if gate_dir(p).is_err() {
+        return false;
+    }
     let q = p.to_path_buf();
     guard(p, false, move || q.is_dir())
 }
@@ -561,6 +565,11 @@ pub fn read_all(local: Option<&Path>, roaming: Option<&Path>, now: i64, scratch:
         let Some(base) = base else { continue };
         let dir = k.data_dir(local.unwrap_or(base), roaming.unwrap_or(base));
         let d = dir.clone();
+        // The command line's folder gate before the data folder is entered (the window has none).
+        if let Err(e) = gate_dir(&dir) {
+            out.push(BrowserRead { kind: k, dir: dir.clone(), profiles: Err(e), cut: None });
+            continue;
+        }
         match guard(&dir, Err(std::io::Error::other(SHARE_SLOW)), move || std::fs::metadata(&d).map(|_| ())) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => out.push(BrowserRead { kind: k, dir: dir.clone(), profiles: Err(crate::text::clean(&e.to_string())), cut: None }),
@@ -591,10 +600,57 @@ pub fn read_capped(p: &Path) -> Result<Option<Vec<u8>>, String> {
 /// What a file over its cap reads as.
 pub const TOO_LARGE: &str = "too large: not read";
 
+/// The command line's look before a file is opened by its name (`set_read_gate`): why it may not
+/// be read (a link, a device, a path that leads elsewhere); None when it may. Never set in the
+/// window, which reads as it always has.
+static READ_GATE: std::sync::OnceLock<fn(&Path) -> Option<&'static str>> = std::sync::OnceLock::new();
+
+/// The command line sets its gate once, before its first scan (`cli::Services::system`).
+pub fn set_read_gate(gate: fn(&Path) -> Option<&'static str>) {
+    let _ = READ_GATE.set(gate);
+}
+
+/// The command line's look before a folder is listed or entered (`set_dir_gate`): why it may not
+/// be (a link of any kind, a path that leads elsewhere). Never set in the window.
+static DIR_GATE: std::sync::OnceLock<fn(&Path) -> Option<&'static str>> = std::sync::OnceLock::new();
+
+/// The command line sets its folder gate once, beside the read gate.
+pub fn set_dir_gate(gate: fn(&Path) -> Option<&'static str>) {
+    let _ = DIR_GATE.set(gate);
+}
+
+/// What the read gate says of a file about to be opened by its name: Err in words when it may not
+/// be read; Ok when it may, or when no gate is set (the window).
+pub fn gate(p: &Path) -> Result<(), String> {
+    gate_words(READ_GATE.get().and_then(|g| g(p)))
+}
+
+/// What the folder gate says of a folder about to be listed or entered, as `gate` says it.
+pub fn gate_dir(p: &Path) -> Result<(), String> {
+    gate_words(DIR_GATE.get().and_then(|g| g(p)))
+}
+
+fn gate_words(word: Option<&'static str>) -> Result<(), String> {
+    match word {
+        None => Ok(()),
+        Some(w) => Err(format!(
+            "not read: {}",
+            match w {
+                "link" | "link_elsewhere" => "it is a link, which the command line does not follow",
+                "device" => "it is a device",
+                "online_only" => "it is kept online only",
+                "is_folder" => "it is a folder",
+                _ => "its path is not one the command line reads",
+            }
+        )),
+    }
+}
+
 /// A whole file, at most `max` bytes (not guarded).
 fn read_upto(p: &Path, max: u64) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
+    gate(p)?;
     let f = match std::fs::OpenOptions::new().read(true).share_mode(7).open(p) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

@@ -129,7 +129,8 @@ pub fn profiles(kind: Kind, dir: &Path, files: &ExtFiles) -> Result<(Vec<Profile
             return Ok((out, Some(super::cut_words(super::MAX_PROFILES, "profiles"))));
         }
         let pdir = dir.join(&folder);
-        let read = read_profile_in(&pdir, files);
+        // The command line's folder gate before the profile is entered (the window has none).
+        let read = super::gate_dir(&pdir).and_then(|()| read_profile_in(&pdir, files));
         out.push(Profile { browser: kind, folder: crate::text::clean(&folder), dir: pdir, display, email, read, far: None });
     }
     Ok((out, None))
@@ -321,6 +322,7 @@ fn ext_folder(pdir: &Path, id: &str, s: &Value) -> Option<std::path::PathBuf> {
         return None;
     }
     let base = pdir.join("Extensions").join(id);
+    super::gate_dir(&base).ok()?;
     let b = base.clone();
     super::guard(&base, None, move || {
         let mut vers: Vec<_> = std::fs::read_dir(&b).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();

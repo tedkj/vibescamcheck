@@ -140,8 +140,8 @@ pub fn scam_pc(tree: &Tree) -> FakeMachine {
     m.pc.set_reg_sz(Hive::User, crate::system::INET_KEY, "ProxyServer", "203.0.113.9:8080"); // offpc-ok: a proxy setting in the fake registry, never dialled
     m.put_text(r"C:\Windows\System32\drivers\etc\hosts", "# Copyright (c) 1993-2009 Microsoft Corp.\r\n127.0.0.1 localhost\r\n0.0.0.0 www.virustotal.com\r\n", days_ago(1));
     *m.admins.lock().unwrap() = Ok(vec![
-        Admin { name: r"DESK\ted".into(), sid: "S-1-5-21-1-2-3-1001".into(), local_user: true, disabled: false },
-        Admin { name: r"DESK\support".into(), sid: "S-1-5-21-1-2-3-1002".into(), local_user: true, disabled: false },
+        Admin { name: r"DESK\ted".into(), sid: "S-1-5-21-1-2-3-1001".into(), local_user: true, disabled: false, password_age: None },
+        Admin { name: r"DESK\support".into(), sid: "S-1-5-21-1-2-3-1002".into(), local_user: true, disabled: false, password_age: None },
     ]);
     m.pc.reg_put(Hive::Machine, &format!(r"{}\S-1-5-21-1-2-3-1001", crate::system::PROFILE_LIST), "ProfileImagePath", 2, sz(r"C:\Users\ted"));
     *m.av.lock().unwrap() = Ok(3);

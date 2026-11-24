@@ -1201,15 +1201,17 @@ fn admins() -> Result<Vec<Admin>, String> {
             let (domain, user) = full.split_once('\\').unwrap_or(("", full.as_str()));
             let local_user = m.lgrmi2_sidusage == 1 && domain.eq_ignore_ascii_case(&pc_name);
             let mut disabled = false;
+            let mut password_age = None;
             if local_user {
                 let un = text_wide(user);
                 let mut ub: *mut u8 = std::ptr::null_mut();
                 if NetUserGetInfo(std::ptr::null(), un.as_ptr(), 1, &mut ub) == 0 && !ub.is_null() {
                     disabled = (*(ub as *const USER_INFO_1)).usri1_flags & 0x2 != 0;
+                    password_age = Some(u64::from((*(ub as *const USER_INFO_1)).usri1_password_age));
                     NetApiBufferFree(ub as *const _);
                 }
             }
-            out.push(Admin { name: full.clone(), sid: sid_s, local_user, disabled });
+            out.push(Admin { name: full.clone(), sid: sid_s, local_user, disabled, password_age });
         }
         NetApiBufferFree(buf as *const _);
     }

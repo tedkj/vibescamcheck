@@ -86,10 +86,14 @@ pub fn profiles(root: &Path, scratch: &Path) -> Result<(Vec<Profile>, Option<Str
         let read = if let Some(f) = far {
             Err(format!("{} ({}): not read, check it by hand", f.words(), crate::text::clean_max(&path, 300)))
         } else {
-            match super::guard(&dir, None, move || Some(q.is_dir())) {
+            // The command line's folder gate before the profile is entered (the window has none).
+            match super::gate_dir(&dir).map(|()| super::guard(&dir, None, move || Some(q.is_dir()))) {
+                Err(e) => Err(e),
+                Ok(r) => match r {
                 Some(true) => Ok(read_profile(&dir, scratch)),
                 Some(false) => Err("its folder is missing".into()),
                 None => Err(format!("its folder is {}", super::SHARE_SLOW)),
+                },
             }
         };
         out.push(Profile { browser: Kind::Firefox, folder: crate::text::clean(&folder), dir, display: crate::text::clean(if name.is_empty() { &folder } else { &name }), email: None, read, far });
@@ -201,6 +205,8 @@ pub fn read_sites(dir: &Path, scratch: &Path) -> Result<Vec<Site>, String> {
     let _g = Gone(copy_dir.clone());
     let target = copy_dir.join("permissions.sqlite");
     let copy = |from: &Path, to: PathBuf| {
+        // The command line's gate first (a link, a device: not copied); the window has none.
+        super::gate(from).map_err(std::io::Error::other)?;
         let f = from.to_path_buf();
         super::guard(from, Err(std::io::Error::other(super::SHARE_SLOW)), move || std::fs::copy(&f, &to))
     };

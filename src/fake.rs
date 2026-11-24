@@ -114,7 +114,7 @@ impl FakeMachine {
             opens: Default::default(),
             elevated: Default::default(),
             av: Mutex::new(Ok(0)),
-            admins: Mutex::new(Ok(vec![Admin { name: r"DESK\ted".into(), sid: "S-1-5-21-1-2-3-1001".into(), local_user: true, disabled: false }])),
+            admins: Mutex::new(Ok(vec![Admin { name: r"DESK\ted".into(), sid: "S-1-5-21-1-2-3-1001".into(), local_user: true, disabled: false, password_age: None }])),
             name: Mutex::new("DESK".into()),
             uninstallers: Default::default(),
             recycle_error: Default::default(),

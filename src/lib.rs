@@ -7,11 +7,19 @@
 //! `scan`, `recent`, `remote`, `browsers` and `system` read; `findings` judges; `actions` changes
 //! and journals; `helper` runs the admin steps in a short-lived elevated copy of this exe; `sheet`
 //! writes the customer's page; `controller` ties it to the window, which only lays out and draws.
+//! `cli` is VibeScamCheck-cli.exe's (src/bin/vibescamcheck-cli.rs): the same scan for scripts and
+//! AI agents, read-only, with the family's shared command-line files (`cli_core`, `cli_guard`,
+//! `cli_runs`, `cli_mask`).
 
 pub mod actions;
 pub mod autostart;
 pub mod browsers;
 pub mod check;
+pub mod cli;
+pub mod cli_core;
+pub mod cli_guard;
+pub mod cli_mask;
+pub mod cli_runs;
 pub mod controller;
 pub mod fake;
 pub mod findings;
