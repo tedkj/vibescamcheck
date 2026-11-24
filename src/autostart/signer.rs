@@ -110,6 +110,42 @@ pub fn check(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
     (SignInfo { signer, company }, key)
 }
 
+/// `check`, as the command line takes it (SCAM3-N-3): the file opened by the path its gate walked,
+/// verified through that handle, and its CompanyName read from its own version resource through
+/// the same handle (`machine::version::company_name`), never by `GetFileVersionInfoW` on the path
+/// (which may load a `.mui` from a folder beside the file that nobody judged).
+#[cfg(windows)]
+pub fn check_held(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = match std::fs::OpenOptions::new().read(true).share_mode(7).open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let s = match super::sys::absent(path) {
+                super::FileState::Missing => Signer::Missing,
+                super::FileState::Unknown(w) => Signer::Unknown(w),
+                _ => Signer::Unknown("its folder could not be read".into()),
+            };
+            return (SignInfo { signer: s, company: None }, None);
+        }
+        Err(e) => return (SignInfo { signer: Signer::Unknown(super::text::clean(&e.to_string())), company: None }, None),
+    };
+    if file.metadata().map(|m| m.is_dir()).unwrap_or(false) {
+        return (SignInfo { signer: Signer::Unknown("a folder, not a file".into()), company: None }, None);
+    }
+    let signer = sys::verify(path, &file);
+    let key = super::sys::file_key(&file);
+    // After the check: the reads are positional, through this handle only.
+    let company = crate::machine::version::company_name(&mut crate::machine::version::reader(&file));
+    (SignInfo { signer, company }, key)
+}
+
+/// The signer check this process uses: the command line's (`check_held`) once it said so
+/// (`machine::readonly::companion`), else the window's (`check`).
+#[cfg(windows)]
+pub fn checker() -> fn(&std::path::Path) -> (SignInfo, Option<FileKey>) {
+    if crate::machine::readonly::companion() { check_held } else { check }
+}
+
 /// How many bytes of a value `VerQueryValueW` points at (`at`, `len` bytes) lie inside the
 /// version buffer it was asked of (`buf` bytes from `start`): never a read past it, whatever
 /// the resource says (IN-VibeBoot-5). 0 when it points outside.

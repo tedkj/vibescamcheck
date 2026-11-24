@@ -87,7 +87,8 @@ pub fn profiles(root: &Path, scratch: &Path) -> Result<(Vec<Profile>, Option<Str
             Err(format!("{} ({}): not read, check it by hand", f.words(), crate::text::clean_max(&path, 300)))
         } else {
             // The command line's folder gate before the profile is entered (the window has none).
-            match super::gate_dir(&dir).map(|()| super::guard(&dir, None, move || Some(q.is_dir()))) {
+            // The path its walk built is the one looked at.
+            match super::gate_dir(&q).map(|g| super::guard(&dir, None, move || Some(g.is_dir()))) {
                 Err(e) => Err(e),
                 Ok(r) => match r {
                 Some(true) => Ok(read_profile(&dir, scratch)),
@@ -188,7 +189,11 @@ pub fn addons(v: &Value) -> Vec<Extension> {
 /// A copy of `permissions.sqlite` (and its `-wal`) in `scratch`, read and removed again.
 pub fn read_sites(dir: &Path, scratch: &Path) -> Result<Vec<Site>, String> {
     let db = dir.join("permissions.sqlite");
-    let q = db.clone();
+    // The command line's gate before anything is asked of the file, its size included (B-ScamCheck-1:
+    // a stat follows a link too); the window has none. The path it hands back is the one looked at
+    // and copied.
+    let q = super::gate(&db).map_err(|e| format!("permissions.sqlite could not be read ({e})"))?;
+    let from = q.clone();
     match super::guard(&db, Err(std::io::Error::other(super::SHARE_SLOW)), move || std::fs::metadata(&q)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("permissions.sqlite could not be read ({})", crate::text::clean(&e.to_string()))),
@@ -204,16 +209,16 @@ pub fn read_sites(dir: &Path, scratch: &Path) -> Result<Vec<Site>, String> {
     }
     let _g = Gone(copy_dir.clone());
     let target = copy_dir.join("permissions.sqlite");
-    let copy = |from: &Path, to: PathBuf| {
-        // The command line's gate first (a link, a device: not copied); the window has none.
-        super::gate(from).map_err(std::io::Error::other)?;
-        let f = from.to_path_buf();
-        super::guard(from, Err(std::io::Error::other(super::SHARE_SLOW)), move || std::fs::copy(&f, &to))
-    };
-    copy(&db, target.clone()).map_err(|e| format!("permissions.sqlite could not be read: {} (Firefox may hold it)", crate::text::clean(&e.to_string())))?;
+    // Each file copied from the path its gate handed back (judged before it was named here).
+    let copy = |named: &Path, from: PathBuf, to: PathBuf| super::guard(named, Err(std::io::Error::other(super::SHARE_SLOW)), move || std::fs::copy(&from, &to));
+    copy(&db, from, target.clone()).map_err(|e| format!("permissions.sqlite could not be read: {} (Firefox may hold it)", crate::text::clean(&e.to_string())))?;
     let wal = dir.join("permissions.sqlite-wal");
-    if super::is_file(&wal) {
-        copy(&wal, copy_dir.join("permissions.sqlite-wal")).map_err(|e| format!("permissions.sqlite-wal could not be read: {}", crate::text::clean(&e.to_string())))?;
+    // The gate before the `-wal` is even looked for (B-ScamCheck-1); one it refuses leaves the
+    // read not done, never done without it.
+    let w = super::gate(&wal).map_err(|e| format!("permissions.sqlite-wal could not be read: {e}"))?;
+    let (named, look) = (wal.clone(), w.clone());
+    if super::guard(&named, false, move || look.is_file()) {
+        copy(&wal, w, copy_dir.join("permissions.sqlite-wal")).map_err(|e| format!("permissions.sqlite-wal could not be read: {}", crate::text::clean(&e.to_string())))?;
     }
     let rows = query_sites(&target).map_err(|e| format!("permissions.sqlite could not be read ({e})"))?;
     Ok(rows)

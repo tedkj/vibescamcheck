@@ -152,8 +152,13 @@ impl ExtFiles {
         let got = if cap == 0 {
             Got::Refused
         } else {
-            let q = p.to_path_buf();
-            match guard(p, Err(SHARE_SLOW.to_string()), move || read_upto(&q, cap)) {
+            // The command line's gate first, on this thread (the window has none): the path it
+            // hands back is the one opened.
+            let read = match gate(p) {
+                Ok(q) => guard(p, Err(SHARE_SLOW.to_string()), move || read_upto(&q, cap)),
+                Err(e) => Err(e),
+            };
+            match read {
                 Ok(Some(b)) => {
                     self.left.set(self.left.get() - b.len() as u64);
                     Got::Read(serde_json::from_slice(&b).ok().map(|v| std::rc::Rc::new(keep(&v))))
@@ -276,18 +281,10 @@ fn network_drive(letter: u8) -> bool {
 
 /// A folder is there (guarded: false when its share did not answer).
 pub(crate) fn is_dir(p: &Path) -> bool {
-    // The command line's folder gate first (a link: not followed, not there); the window has none.
-    if gate_dir(p).is_err() {
-        return false;
-    }
-    let q = p.to_path_buf();
+    // The command line's folder gate first (a link: not followed, not there; then the path its
+    // walk built is the one asked); the window has none.
+    let Ok(q) = gate_dir(p) else { return false };
     guard(p, false, move || q.is_dir())
-}
-
-/// A file is there (guarded: false when its share did not answer).
-pub(crate) fn is_file(p: &Path) -> bool {
-    let q = p.to_path_buf();
-    guard(p, false, move || q.is_file())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -564,12 +561,15 @@ pub fn read_all(local: Option<&Path>, roaming: Option<&Path>, now: i64, scratch:
         };
         let Some(base) = base else { continue };
         let dir = k.data_dir(local.unwrap_or(base), roaming.unwrap_or(base));
-        let d = dir.clone();
-        // The command line's folder gate before the data folder is entered (the window has none).
-        if let Err(e) = gate_dir(&dir) {
-            out.push(BrowserRead { kind: k, dir: dir.clone(), profiles: Err(e), cut: None });
-            continue;
-        }
+        // The command line's folder gate before the data folder is entered (the window has none):
+        // the path its walk built is the one looked at.
+        let d = match gate_dir(&dir) {
+            Ok(d) => d,
+            Err(e) => {
+                out.push(BrowserRead { kind: k, dir: dir.clone(), profiles: Err(e), cut: None });
+                continue;
+            }
+        };
         match guard(&dir, Err(std::io::Error::other(SHARE_SLOW)), move || std::fs::metadata(&d).map(|_| ())) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => out.push(BrowserRead { kind: k, dir: dir.clone(), profiles: Err(crate::text::clean(&e.to_string())), cut: None }),
@@ -593,64 +593,82 @@ pub fn read_all(local: Option<&Path>, roaming: Option<&Path>, now: i64, scratch:
 /// A whole file, at most `MAX_FILE`: None when it is not there; Err in words ("too large: not
 /// read", "empty").
 pub fn read_capped(p: &Path) -> Result<Option<Vec<u8>>, String> {
-    let q = p.to_path_buf();
+    // The command line's gate first, on this thread (the window has none): the path it hands
+    // back is the one opened.
+    let q = gate(p)?;
     guard(p, Err(SHARE_SLOW.into()), move || read_upto(&q, MAX_FILE))
 }
 
 /// What a file over its cap reads as.
 pub const TOO_LARGE: &str = "too large: not read";
 
-/// The command line's look before a file is opened by its name (`set_read_gate`): why it may not
-/// be read (a link, a device, a path that leads elsewhere); None when it may. Never set in the
-/// window, which reads as it always has.
-static READ_GATE: std::sync::OnceLock<fn(&Path) -> Option<&'static str>> = std::sync::OnceLock::new();
+/// A look before a browser's file or folder is opened by its name: Ok with the path to open in its
+/// place (the command line's: the path its walk built from the names it found, so Windows rewrites
+/// nothing between the look and the open), Err why not, in words.
+pub type Gate = std::sync::Arc<dyn Fn(&Path) -> Result<PathBuf, String> + Send + Sync>;
 
-/// The command line sets its gate once, before its first scan (`cli::Services::system`).
-pub fn set_read_gate(gate: fn(&Path) -> Option<&'static str>) {
-    let _ = READ_GATE.set(gate);
+/// The command line's two looks (`gated`): before a file is read, and before a folder is listed or
+/// entered. The window sets none and reads as it always has.
+#[derive(Clone)]
+pub struct Gates {
+    pub read: Gate,
+    pub dir: Gate,
 }
 
-/// The command line's look before a folder is listed or entered (`set_dir_gate`): why it may not
-/// be (a link of any kind, a path that leads elsewhere). Never set in the window.
-static DIR_GATE: std::sync::OnceLock<fn(&Path) -> Option<&'static str>> = std::sync::OnceLock::new();
-
-/// The command line sets its folder gate once, beside the read gate.
-pub fn set_dir_gate(gate: fn(&Path) -> Option<&'static str>) {
-    let _ = DIR_GATE.set(gate);
+thread_local! {
+    /// The looks this thread's reads go through (`gated`); None in the window.
+    static GATES: std::cell::RefCell<Option<Gates>> = const { std::cell::RefCell::new(None) };
 }
 
-/// What the read gate says of a file about to be opened by its name: Err in words when it may not
-/// be read; Ok when it may, or when no gate is set (the window).
-pub fn gate(p: &Path) -> Result<(), String> {
-    gate_words(READ_GATE.get().and_then(|g| g(p)))
+/// `f` with every browser file and folder it opens by name judged by `gates` first, on this
+/// thread (the command line runs each part of its scan so; every look is made on the calling
+/// thread, before a read is handed to a bounded worker). The thread's earlier gates come back
+/// after.
+pub fn gated<T>(gates: Option<Gates>, f: impl FnOnce() -> T) -> T {
+    struct Back(Option<Gates>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let g = self.0.take();
+            GATES.with(|s| *s.borrow_mut() = g);
+        }
+    }
+    let _back = Back(GATES.with(|s| std::mem::replace(&mut *s.borrow_mut(), gates)));
+    f()
 }
 
-/// What the folder gate says of a folder about to be listed or entered, as `gate` says it.
-pub fn gate_dir(p: &Path) -> Result<(), String> {
-    gate_words(DIR_GATE.get().and_then(|g| g(p)))
-}
-
-fn gate_words(word: Option<&'static str>) -> Result<(), String> {
-    match word {
-        None => Ok(()),
-        Some(w) => Err(format!(
-            "not read: {}",
-            match w {
-                "link" | "link_elsewhere" => "it is a link, which the command line does not follow",
-                "device" => "it is a device",
-                "online_only" => "it is kept online only",
-                "is_folder" => "it is a folder",
-                _ => "its path is not one the command line reads",
-            }
-        )),
+/// What the read gate says of a file about to be opened by its name: the path to open (`p` itself
+/// when no gate is set: the window), or why not.
+pub fn gate(p: &Path) -> Result<PathBuf, String> {
+    match GATES.with(|s| s.borrow().as_ref().map(|g| g.read.clone())) {
+        Some(g) => g(p),
+        None => ungated(p),
     }
 }
 
-/// A whole file, at most `max` bytes (not guarded).
+/// What the folder gate says of a folder about to be listed or entered, as `gate` says it.
+pub fn gate_dir(p: &Path) -> Result<PathBuf, String> {
+    match GATES.with(|s| s.borrow().as_ref().map(|g| g.dir.clone())) {
+        Some(g) => g(p),
+        None => ungated(p),
+    }
+}
+
+/// A read on a thread with no gate set: the window's (as it always read), but in the command line
+/// (`machine::readonly::companion`) a refusal, never a silent ungated read (SCAM3-N-7), and a bug
+/// a debug build stops at.
+fn ungated(p: &Path) -> Result<PathBuf, String> {
+    let companion = crate::machine::readonly::companion();
+    debug_assert!(!companion, "a browser read on a thread with no gate set in the command line");
+    if companion {
+        return Err("not read: no gate was set for this read".into());
+    }
+    Ok(p.to_path_buf())
+}
+
+/// A whole file, at most `max` bytes (not guarded; the caller judged `p` with `gate`).
 fn read_upto(p: &Path, max: u64) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
-    gate(p)?;
     let f = match std::fs::OpenOptions::new().read(true).share_mode(7).open(p) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

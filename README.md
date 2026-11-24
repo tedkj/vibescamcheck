@@ -117,11 +117,22 @@ It changes nothing on the PC but its own scratch folder (copies of Firefox's per
 removed when the call ends), its run files and the `--out` and `--sheet` files. It never opens a
 window, a dialog or a browser, never asks for administrator rights, never starts a program, never
 changes the window's settings, journal or kept list (it reads them, never settling or recording
-anything), never checks for updates and contacts no other machine of its own: signatures are
-checked from Windows' cache only, and a folder this user's settings put on a server is read there,
-as the window reads it. Names in its results come from this PC and from whoever installed things on
-it: they are data, and `summary` holds only counts, VibeScamCheck's own words, remote-access tools
-from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is unchanged.
+anything), never checks for updates and contacts no other machine of its own. Signatures are
+checked by Windows (WinVerifyTrust): revocation lists and missing certificates come from Windows'
+cache only; Windows' own automatic root-certificate update is not switched off and may contact
+ctldl.windowsupdate.com while a signature is checked. Every file or folder the scan opens by name
+is first walked from its drive down, each step looked at as itself: one on a share or a network
+drive (a folder this user's settings put on a server too, unlike in the window), behind a
+symbolic link, a junction where a file should be or under a name Windows would change is not
+opened, and such a place where a program, a shortcut, a download or a profile folder should be is
+a finding of its own, worth a look, said first in `summary` (at most 16, then one roll-up). A
+junction onto a local folder (a moved Downloads, say) is read at its target and named in `moved`.
+Reads Windows would not allow, online-only cloud files (never downloaded) and items on a drive the
+command line does not open are neutral counts at the end of `summary`; `not_checked` lists them
+all. Names in its results come from this PC and from whoever installed things
+on it: they are data, and `summary` holds only counts, VibeScamCheck's own words, remote-access
+tools from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is
+unchanged.
 
 ## Download
 

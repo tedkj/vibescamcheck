@@ -30,6 +30,40 @@ pub fn original_name(at: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Optio
     string(&rsrc, "OriginalFilename")
 }
 
+/// `CompanyName`, through `at` as `original_name` reads (the file's own resource through the
+/// handle the caller holds: never `GetFileVersionInfoW` by path, which may load strings from a
+/// `.mui` in a folder beside the file that nobody judged). As the signer's own lookup takes it
+/// (`signer::sys::company`): each language `\VarFileInfo\Translation` lists, then US English in
+/// Unicode and in Western, then neutral; the first whose value, cleaned and cut to 120
+/// characters, is not empty.
+pub fn company_name(at: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<String> {
+    let mut read = |o: u64, n: usize| if n > MAX_READ { None } else { at(o, n).filter(|b| b.len() == n) };
+    let rsrc = resource(&mut read)?;
+    string_with(&rsrc, "CompanyName", &[(0x0409, 0x04B0), (0x0409, 0x04E4), (0, 0x04B0)], &|s| {
+        let t = crate::text::clean_max(&s, 120);
+        (!t.is_empty()).then_some(t)
+    })
+}
+
+/// Exactly `n` bytes of an open file from `at`, through its handle, or None (past its end, a read
+/// error): the reader `original_name` and `company_name` take.
+pub fn reader(f: &std::fs::File) -> impl FnMut(u64, usize) -> Option<Vec<u8>> + '_ {
+    move |at, n| {
+        use std::os::windows::fs::FileExt;
+        let mut b = vec![0u8; n];
+        let mut got = 0;
+        while got < n {
+            match f.seek_read(&mut b[got..], at + got as u64) {
+                Ok(0) => return None,
+                Ok(k) => got += k,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
+        }
+        Some(b)
+    }
+}
+
 /// The bytes of the version resource (`RT_VERSION`, name 1, its first language).
 fn resource(at: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     let dos = at(0, 64)?;
@@ -138,6 +172,12 @@ fn child<'a>(b: &'a [u8], key: &str) -> Option<Node<'a>> {
 /// `\StringFileInfo\<lang><cp>\<name>`, for each language `\VarFileInfo\Translation` lists, the
 /// first that has it (a value of no length is none), up to its first NUL.
 fn string(rsrc: &[u8], name: &str) -> Option<String> {
+    string_with(rsrc, name, &[], &Some)
+}
+
+/// `string`, the languages listed followed by `extra`, and a value taken only when `keep` keeps
+/// it (else the next language is tried).
+fn string_with(rsrc: &[u8], name: &str, extra: &[(u16, u16)], keep: &dyn Fn(String) -> Option<String>) -> Option<String> {
     let root = node(rsrc)?;
     if !root.key.eq_ignore_ascii_case("VS_VERSION_INFO") {
         return None;
@@ -147,14 +187,16 @@ fn string(rsrc: &[u8], name: &str) -> Option<String> {
         None => Vec::new(),
     };
     let tables = child(root.children, "StringFileInfo")?;
-    for (lang, cp) in langs {
+    for (lang, cp) in langs.into_iter().chain(extra.iter().copied()) {
         let want = format!("{lang:04x}{cp:04x}");
         let Some(s) = children(tables.children).find(|t| t.key.eq_ignore_ascii_case(&want)).and_then(|t| child(t.children, name)) else { continue };
         if s.value.is_empty() {
             continue;
         }
         let units: Vec<u16> = s.value.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&u| u != 0).collect();
-        return Some(String::from_utf16_lossy(&units));
+        if let Some(v) = keep(String::from_utf16_lossy(&units)) {
+            return Some(v);
+        }
     }
     None
 }

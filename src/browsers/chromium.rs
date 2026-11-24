@@ -130,7 +130,7 @@ pub fn profiles(kind: Kind, dir: &Path, files: &ExtFiles) -> Result<(Vec<Profile
         }
         let pdir = dir.join(&folder);
         // The command line's folder gate before the profile is entered (the window has none).
-        let read = super::gate_dir(&pdir).and_then(|()| read_profile_in(&pdir, files));
+        let read = super::gate_dir(&pdir).and_then(|_| read_profile_in(&pdir, files));
         out.push(Profile { browser: kind, folder: crate::text::clean(&folder), dir: pdir, display, email, read, far: None });
     }
     Ok((out, None))
@@ -322,8 +322,11 @@ fn ext_folder(pdir: &Path, id: &str, s: &Value) -> Option<std::path::PathBuf> {
         return None;
     }
     let base = pdir.join("Extensions").join(id);
-    super::gate_dir(&base).ok()?;
-    let b = base.clone();
+    // The command line's folder gate first (the window has none): the path its walk built is the
+    // one listed, so each version folder comes back under it verbatim, and a name Windows would
+    // rewrite (`1.0.` beside a junction `1.0`) is refused when its files are read, never opened
+    // as its neighbour.
+    let b = super::gate_dir(&base).ok()?;
     super::guard(&base, None, move || {
         let mut vers: Vec<_> = std::fs::read_dir(&b).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
         vers.sort();

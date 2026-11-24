@@ -810,7 +810,9 @@ impl Machine for SystemMachine {
     }
 
     fn sign_named(&self, path: &Path) -> (Signer, Option<String>) {
-        sign_named_within(path, crate::autostart::sys::SIGN_WAIT, |p| sign_named_with(p, crate::autostart::signer::check))
+        // The command line's check reads the company through the open handle (`signer::checker`).
+        let check = crate::autostart::signer::checker();
+        sign_named_within(path, crate::autostart::sys::SIGN_WAIT, move |p| sign_named_with(p, check))
     }
 
     fn elevated(&self) -> bool {

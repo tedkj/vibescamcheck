@@ -819,7 +819,9 @@ impl Pc for SystemPc {
             return (SignInfo { signer: super::Signer::Unknown(NOT_LOCAL.into()), company: None }, None);
         }
         let p = path.to_path_buf();
-        sign_within(path, SIGN_WAIT, move || super::signer::check(&p))
+        // The command line's check reads the company through the open handle (`signer::checker`).
+        let check = super::signer::checker();
+        sign_within(path, SIGN_WAIT, move || check(&p))
     }
 
     fn env(&self, name: &str) -> Option<String> {
