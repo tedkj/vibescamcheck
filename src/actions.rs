@@ -12,6 +12,9 @@
 //! journal record keeps that reading (`Read`), so its Undo is bound by its direction too.
 //!
 //! `journal.json` is a state file (`state::Store`), one per app, records per PC (MachineGuid).
+//! It is written under the journal's lock across processes (`store_lock`, F17), and a pending
+//! record names the program making its change (`owner`): only a record whose program is gone is
+//! settled at start (`Journal::settle_orphan`).
 
 use crate::autostart::def::{self, Def, Fresh};
 use crate::autostart::switch::{self, Data, Outcome, Request};
@@ -20,6 +23,7 @@ use crate::browsers::Kind;
 use crate::browsers::cleaner;
 use crate::browsers::policies::{self, forcelist_key};
 use crate::machine::Machine;
+pub use crate::store_lock::Owner;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -190,6 +194,11 @@ pub struct Record {
     /// bound to. None: a change of another kind, or one recorded before it was kept (no Undo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<Read>,
+    /// While pending: the program making the change (pid and start, F26), so nobody else settles
+    /// it while that program runs. None once it has an outcome, and in records from before it was
+    /// kept; never written when None, so other records keep their old shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,6 +314,21 @@ impl Journal {
 
     pub fn pending(&self, pc: &str) -> Vec<&Record> {
         self.records.iter().filter(|r| r.pc == pc && r.status == Status::Pending).collect()
+    }
+
+    /// A pending record replaced by its settled form (`settled`, same id), only while THIS
+    /// journal (the file as read just now, under the journal's lock) still holds it pending and
+    /// its writer is gone (`gone` on its owner; a record without one was written before owners
+    /// were kept): a record another program is still working on, or one it finished meanwhile,
+    /// is never written over, and one no longer there is not put back (F17). True when replaced.
+    pub fn settle_orphan(&mut self, settled: Record, gone: &dyn Fn(&Owner) -> bool) -> bool {
+        match self.records.iter_mut().find(|x| x.id == settled.id) {
+            Some(x) if x.status == Status::Pending && x.owner.as_ref().is_none_or(gone) => {
+                *x = Record { owner: None, ..settled };
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Forget these PCs' records (`kept::stale_pcs`), but a clean-up's that still names its

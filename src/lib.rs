@@ -9,7 +9,8 @@
 //! writes the customer's page; `controller` ties it to the window, which only lays out and draws.
 //! `cli` is VibeScamCheck-cli.exe's (src/bin/vibescamcheck-cli.rs): the same scan for scripts and
 //! AI agents, read-only, with the family's shared command-line files (`cli_core`, `cli_guard`,
-//! `cli_runs`, `cli_mask`).
+//! `cli_runs`, `cli_mask`). `store_lock` is the journal's lock across processes (F17), shared byte
+//! for byte with the other apps whose window and companion share a journal.
 
 pub mod actions;
 pub mod autostart;
@@ -39,6 +40,7 @@ pub mod scan;
 pub mod scenario;
 pub mod sheet;
 pub mod sheet_text;
+pub mod store_lock;
 pub mod system;
 pub mod text;
 pub mod trust;

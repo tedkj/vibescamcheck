@@ -11,7 +11,7 @@
 //! before), journal "done" or "failed"; the admin ones through the elevated helper, one Windows
 //! prompt per kind. After a change the PC is scanned again.
 
-use crate::actions::{self, Change, Journal, Record, Status};
+use crate::actions::{self, Change, Journal, Owner, Record, Status};
 use crate::check::{Dot, Fetched, Local, Release, Rows};
 use crate::autostart::seen::{Baseline, Seen};
 use crate::autostart::switch::Outcome;
@@ -464,6 +464,22 @@ fn lock<X>(m: &Mutex<X>) -> std::sync::MutexGuard<'_, X> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A change's refusal while the journal's lock stayed taken or stuck for the whole wait: its
+/// record could not go to disk first, so it was not made (F17).
+pub const JOURNAL_BUSY: &str = "the journal was busy; try again";
+
+/// A change's refusal while a file that is not VibeScamCheck's (a read-only hard link someone put
+/// there) sits at the journal's lock name: never touched, and nothing is changed until it goes.
+pub const JOURNAL_NOT_OURS: &str = "journal.json.lock is not VibeScamCheck's; remove it";
+
+/// The words of a change not made because its record could not go to disk first.
+fn blocked_words(b: crate::store_lock::Blocked) -> &'static str {
+    match b {
+        crate::store_lock::Blocked::Busy => JOURNAL_BUSY,
+        crate::store_lock::Blocked::NotOurs => JOURNAL_NOT_OURS,
+    }
+}
+
 /// A fresh id: the time and 8 random hex digits (journal records, the session).
 fn fresh_id(now: i64) -> String {
     let r = crate::helper::sys::random16().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or_else(|| std::process::id() ^ (now as u32));
@@ -579,12 +595,33 @@ struct Ctx {
 impl Ctx {
     fn record(&self, it: &Item, status: Status) -> Record {
         let now = (self.now)();
-        Record { id: fresh_id(now), time: now, pc: self.guid.clone(), session: self.session.clone(), key: it.key.clone(), name: it.name.clone(), change: it.change.clone(), status, undo_of: it.undo_of.clone(), settled: None, seal: None, read: it.read.clone() }
+        Record { id: fresh_id(now), time: now, pc: self.guid.clone(), session: self.session.clone(), key: it.key.clone(), name: it.name.clone(), change: it.change.clone(), status, undo_of: it.undo_of.clone(), settled: None, seal: None, read: it.read.clone(), owner: Owner::me() }
     }
 
+    /// The record written (its outcome: no owner kept once it is no longer pending); a write that
+    /// cannot happen now waits in memory (`Store::change`).
     fn write(&self, r: &Record) {
-        let r = r.clone();
+        let mut r = r.clone();
+        if r.status != Status::Pending {
+            r.owner = None;
+        }
         self.journal.change(Arc::new(move |j: &mut Journal| j.upsert(r.clone())));
+    }
+
+    /// Pending records that must be in the journal before their changes are made (F17), in one
+    /// write. Err: the journal's lock stayed taken (or stuck) for the whole wait, or a file not
+    /// VibeScamCheck's sits at its name: nothing was written, and the changes must not be made. A
+    /// journal that cannot be written for another reason (a read-only stick) keeps them in memory,
+    /// as always.
+    fn write_first(&self, recs: &[Record]) -> Result<(), crate::store_lock::Blocked> {
+        let rs = recs.to_vec();
+        self.journal
+            .change_unless_busy(Arc::new(move |j: &mut Journal| {
+                for r in &rs {
+                    j.upsert(r.clone());
+                }
+            }))
+            .map(|_| ())
     }
 
     fn status_of(o: &Outcome) -> Status {
@@ -642,6 +679,10 @@ impl Ctx {
         // Records the helper could not keep (RU-3) or close (RSC-2): one note each (RSC-3).
         let (mut unkept, mut unclosed) = (Vec::new(), Vec::new());
         let mut declined = false;
+        // The journal's record could not go first once (F17: its lock busy or stuck, or a file not
+        // VibeScamCheck's at its name): the rest of the batch is not tried either (no second wait,
+        // no prompt for a request that would not be sent).
+        let busy: std::cell::Cell<Option<crate::store_lock::Blocked>> = std::cell::Cell::new(None);
         let late = crate::autostart::sys::Step::new(crate::autostart::sys::STEP_WAIT);
         let bound = |it: Item| late.run(|| Ctx::bound(&*self.m, it));
         for it in direct {
@@ -653,7 +694,12 @@ impl Ctx {
                 }
             };
             let mut rec = self.record(&it, Status::Pending);
-            self.write(&rec);
+            // Its record on disk first, or the change is not made (nothing written or journaled).
+            if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
+                busy.set(Some(b));
+                done.push(Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) });
+                continue;
+            }
             let (out, found) = Ctx::act(&*self.m, &it);
             Ctx::found(&mut rec, found, &mut notes);
             rec.status = Ctx::status_of(&out);
@@ -661,7 +707,7 @@ impl Ctx {
             done.push(Done { item: it, status: Some(rec.status) });
         }
         for (job, all) in admin {
-            if declined {
+            if declined || busy.get().is_some() {
                 done.extend(all.into_iter().map(|item| Done { item, status: None }));
                 continue;
             }
@@ -720,11 +766,16 @@ impl Ctx {
             }
             let changes: Vec<crate::helper::Sealed> = items.iter().map(|it| it.change.clone()).zip(seals.iter().copied()).collect();
             let wrote = AtomicBool::new(false);
+            // The pending records go out right before the request (none for a declined prompt);
+            // when they cannot go first the request is not sent (false): nothing is done, the
+            // changes stay queued.
             let connected = || {
-                for r in &recs {
-                    self.write(r);
+                if let Err(b) = self.write_first(&recs) {
+                    busy.set(Some(b));
+                    return false;
                 }
                 wrote.store(true, Ordering::SeqCst);
+                true
             };
             let ans = self.elevator.run(job, epoch, &changes, hwnd, &connected);
             let outs: Vec<Option<crate::helper::ItemResult>> = match ans {
@@ -734,7 +785,13 @@ impl Ctx {
                     if e == ElevError::Declined {
                         declined = true;
                     }
-                    errors.push(e.words());
+                    // Not sent because a file not VibeScamCheck's sits at the journal's lock name:
+                    // said in those words, not as a busy journal.
+                    if busy.get() == Some(crate::store_lock::Blocked::NotOurs) {
+                        errors.push(format!("Not done: {JOURNAL_NOT_OURS}."));
+                    } else {
+                        errors.push(e.words());
+                    }
                     vec![None; items.len()]
                 }
             };
@@ -782,7 +839,10 @@ impl Ctx {
     fn uninstall(&self, key: String, name: String, u: Uninstaller, hwnd: isize) -> Msg {
         let it = Item { key, name: name.clone(), change: Change::Uninstall { name, command: u.shown.clone() }, undo_of: None, read: None };
         let mut rec = self.record(&it, Status::Pending);
-        self.write(&rec);
+        // Its record on disk first, or the uninstaller is not run (F17).
+        if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+            return Msg::Changed { done: vec![Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn: Vec::new(), declined: false };
+        }
         let r = self.m.run_and_wait(&u.program, &u.args, hwnd, UNINSTALL_WAIT);
         rec.status = match &r {
             Ok(()) => Status::Done,
@@ -822,7 +882,11 @@ impl Ctx {
                 }
             }
             let mut rec = self.record(&it, Status::Pending);
-            self.write(&rec);
+            // Its record on disk first, or nothing is ended or moved (F17).
+            if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+                done.push(Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) });
+                continue;
+            }
             let ended = procs.iter().try_for_each(|(pid, start)| self.m.end_process(*pid, *start));
             rec.status = match ended {
                 Err(e) => Status::Failed(format!("its program could not be ended ({e}): nothing was moved")),
@@ -888,7 +952,11 @@ impl Ctx {
             dn.hashes = hashes.clone();
             dn.pc_name = pc_name.clone();
         }
-        self.write(&rec);
+        // Its record on disk first, or nothing is changed and the backup just made goes (F17).
+        if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+            cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest));
+            return fail(item, blocked_words(b).into());
+        }
         let r = cleaner::apply(&plan, now, &id6(&rec.id));
         // SEC-ScamCheck-1: the backup (the customer's whole Preferences or Firefox files: the
         // account, the sites visited) lives only while its clean-up runs. Once the job is closed
@@ -946,7 +1014,10 @@ impl Ctx {
             BrowserState::Checking => return Msg::Told("Not undone.".into(), ToastKind::Error),
         }
         let mut rec = self.record(&item, Status::Pending);
-        self.write(&rec);
+        // Its record on disk first, or nothing is undone (F17).
+        if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+            return Msg::Told(format!("Not undone: {}.", blocked_words(b)), ToastKind::Error);
+        }
         let mut notes = Vec::new();
         match cleaner::undo(dn, &id6(&rec.id)) {
             Ok(u) => {
@@ -1003,7 +1074,8 @@ impl App {
         let session = fresh_id((svc.now)());
         let app = Rc::new(App {
             ui: ui.as_weak(),
-            journal_store: Store::new(local.join("journal.json")),
+            // VibeScamCheck-cli.exe may write the journal one day: every write under its lock (F17).
+            journal_store: Store::new(local.join("journal.json")).locked(),
             seen_store: Store::new(local.join("seen.json")),
             kept_store: Store::new(local.join("kept.json")),
             session,
@@ -1173,10 +1245,13 @@ impl App {
         let store = (self.prefs_pending.load(Ordering::SeqCst) == 0).then(|| self.store.clone());
         let (journal_store, seen_store, kept_store) = (self.journal_store.clone(), self.seen_store.clone(), self.kept_store.clone());
         let (tx, rx) = channel::<()>();
+        // seen.json and kept.json first, then the journal with its lock waited for briefly
+        // (`flush_at_exit`: a companion holding it must not use up the two seconds), all before
+        // prefs (X15RFAMBC-4).
         std::thread::spawn(move || {
-            journal_store.flush();
             seen_store.flush();
             kept_store.flush();
+            journal_store.flush_at_exit();
             if let Some(store) = store {
                 store.flush();
             }
@@ -1370,11 +1445,10 @@ impl App {
         self.bg(move || {
             let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
             let mut told = Vec::new();
-            let blind = |p: &Path| matches!(std::fs::read(p), Err(e) if e.kind() != std::io::ErrorKind::NotFound);
             let j = journal.load();
             if journal.broken() {
                 told.push(("journal.json could not be read: the journal starts empty here, and the old file will be kept as journal.json.broken.".to_string(), ToastKind::Error));
-            } else if blind(journal.path()) {
+            } else if journal.unreadable_now() {
                 told.push(("journal.json cannot be read right now: this session's changes are kept and saved once it can be.".to_string(), ToastKind::Error));
             }
             let sn = seen.load();
@@ -1392,15 +1466,20 @@ impl App {
             // one step (a journal of many records on files that do not answer costs the first
             // scan at most 25 s per kind of read, `sys::STEP_WAIT` and its grace, never one limit
             // each; those not read stay pending).
+            // F17: a record whose writer still runs is not settled; the write settles a record only
+            // while the journal, read again under its lock, still holds it pending with its writer
+            // gone (`settle_orphan`).
             let settled = crate::autostart::sys::step(|| {
                 let mut settled = 0;
-                for r in j.pending(&guid) {
+                for r in j.pending(&guid).into_iter().filter(|r| r.owner.as_ref().is_none_or(Owner::gone)) {
                     let mut r = r.clone();
                     if let Some((status, note)) = actions::settle(&*m, &r, &local) {
                         r.status = status;
                         r.settled = Some(note);
                         let rr = r.clone();
-                        journal.change(Arc::new(move |x: &mut Journal| x.upsert(rr.clone())));
+                        journal.change(Arc::new(move |x: &mut Journal| {
+                            x.settle_orphan(rr.clone(), &Owner::gone);
+                        }));
                         settled += 1;
                     }
                 }
@@ -1428,7 +1507,8 @@ impl App {
             // SEC-ScamCheck-4: the PCs past the `kept::MAX_PCS` used most recently go from the
             // state files, judged only on all three read whole at this start (RSC9-3: never on a
             // broken or unreadable one), and said once. No clock decides it (RSC10-4).
-            let whole = [(journal.broken(), journal.path()), (seen.broken(), seen.path()), (kept.broken(), kept.path())].iter().all(|(broken, p)| !broken && !blind(p));
+            // A companion's rename of the journal is not "cannot be read" (`unreadable_now`).
+            let whole = [(journal.broken(), journal.unreadable_now()), (seen.broken(), seen.unreadable_now()), (kept.broken(), kept.unreadable_now())].iter().all(|(broken, blind)| !broken && !blind);
             let stale = if whole { crate::kept::stale_pcs(&sn, &journal.current(), &kept.current(), &guid) } else { Vec::new() };
             // RSC12-1: the kept backups due by age, and every one of a dropped PC, are asked about
             // (`Msg::State::due`); none is deleted here. One already gone from the data folder is
@@ -1668,7 +1748,7 @@ impl App {
         self.set_busy(true, "Full scan: Windows asks for administrator rights…");
         let (m, el) = (self.svc.m.clone(), self.svc.elevator.clone());
         let hwnd = (self.svc.hwnd)();
-        self.bg(move || match el.run(Job::ScanTasks, epoch, &[], hwnd, &|| {}) {
+        self.bg(move || match el.run(Job::ScanTasks, epoch, &[], hwnd, &|| true) {
             Ok(Answer::Tasks(list, unread, own)) => Msg::FullScan { epoch, result: Ok((scan::tasks_from(&*m, Ok((list, unread)), true), own)) },
             Ok(Answer::Items(_)) => Msg::FullScan { epoch, result: Err("The full scan failed: the helper answered something else.".into()) },
             Err(e) => Msg::FullScan { epoch, result: Err(e.words().replace("Not done:", "Full scan not done:")) },
