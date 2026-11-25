@@ -113,7 +113,9 @@ pub fn check(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
 /// `check`, as the command line takes it (SCAM3-N-3): the file opened by the path its gate walked,
 /// verified through that handle, and its CompanyName read from its own version resource through
 /// the same handle (`machine::version::company_name`), never by `GetFileVersionInfoW` on the path
-/// (which may load a `.mui` from a folder beside the file that nobody judged).
+/// (which may load a `.mui` from a folder beside the file that nobody judged). A file that is not
+/// a portable executable has its name held for the check (`verify_held`): Windows reads an MSI or
+/// MSIX package by its path, not through the handle.
 #[cfg(windows)]
 pub fn check_held(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
     use std::os::windows::fs::OpenOptionsExt;
@@ -132,11 +134,38 @@ pub fn check_held(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
     if file.metadata().map(|m| m.is_dir()).unwrap_or(false) {
         return (SignInfo { signer: Signer::Unknown("a folder, not a file".into()), company: None }, None);
     }
-    let signer = sys::verify(path, &file);
+    let signer = verify_held(path, &file, || {});
     let key = super::sys::file_key(&file);
     // After the check: the reads are positional, through this handle only.
     let company = crate::machine::version::company_name(&mut crate::machine::version::reader(&file));
     (SignInfo { signer, company }, key)
+}
+
+/// The words for a file another program holds so that its name cannot be held for the check.
+pub const IN_USE: &str = "the file is in use by another program";
+/// The words for a file whose name named another file by the time it was held, or after.
+pub const CHANGED: &str = "the file changed while it was checked";
+
+/// `check_held`'s verify through `file` (opened by `path`, shared every way): a portable
+/// executable is read through that handle only; any other kind (an MSI or MSIX package, which
+/// Windows reads by path; a script, held too to be safe) has its name held for the check
+/// (`sys::hold_by_name`) and is re-identified after it. A file that cannot be held, or that is no
+/// longer the one held, is unknown, never a verdict. `meanwhile` runs while the check holds what it
+/// holds (the tests try to rename over the name there).
+#[cfg(windows)]
+fn verify_held(path: &std::path::Path, file: &std::fs::File, meanwhile: impl FnOnce()) -> Signer {
+    if sys::is_pe(file) {
+        let s = sys::verify(path, file);
+        meanwhile();
+        return s;
+    }
+    let held = match sys::hold_by_name(path, file) {
+        Ok(h) => h,
+        Err(e) => return Signer::Unknown(e),
+    };
+    let s = sys::verify(path, &held);
+    meanwhile();
+    if sys::same_file(file, &held) { s } else { Signer::Unknown(CHANGED.into()) }
 }
 
 /// The signer check this process uses: the command line's (`check_held`) once it said so
@@ -239,13 +268,64 @@ mod sys {
         }
     }
 
-    fn is_pe(file: &std::fs::File) -> bool {
+    /// The furthest a PE header may start (the u32 at 0x3C): real ones sit within the first few
+    /// hundred bytes; anything past this is no program file.
+    pub(super) const PE_OFFSET_CAP: u64 = 64 * 1024;
+
+    /// A portable executable (exe, dll, sys...): "MZ" at the start AND "PE\0\0" at the offset the
+    /// little-endian u32 at 0x3C names, read bounds-checked (VibeVerify's rule: Windows reads a
+    /// file with "MZ" alone, an MSI so named, by PATH, so it must be held by name). A short file,
+    /// an offset past the file or past `PE_OFFSET_CAP`, or a read error: no portable executable.
+    pub(super) fn is_pe(file: &std::fs::File) -> bool {
         use std::io::{Read, Seek, SeekFrom};
         let mut f = file;
-        let mut b = [0u8; 2];
-        let ok = f.seek(SeekFrom::Start(0)).is_ok() && f.read_exact(&mut b).is_ok() && &b == b"MZ";
+        let mut check = || -> std::io::Result<bool> {
+            let len = f.metadata()?.len();
+            let mut head = [0u8; 0x40];
+            f.seek(SeekFrom::Start(0))?;
+            f.read_exact(&mut head)?;
+            if &head[..2] != b"MZ" {
+                return Ok(false);
+            }
+            let at = u64::from(u32::from_le_bytes([head[0x3C], head[0x3D], head[0x3E], head[0x3F]]));
+            if !(0x40..=PE_OFFSET_CAP).contains(&at) || at.saturating_add(4) > len {
+                return Ok(false);
+            }
+            let mut sig = [0u8; 4];
+            f.seek(SeekFrom::Start(at))?;
+            f.read_exact(&mut sig)?;
+            Ok(&sig == b"PE\0\0")
+        };
+        let ok = check().unwrap_or(false);
         let _ = f.seek(SeekFrom::Start(0));
         ok
+    }
+
+    /// The name of a file that is not a portable executable, held for the check: Windows reads an
+    /// MSI or MSIX package BY PATH and ignores the handle (measured in VibeVerify), so a file
+    /// shared for deleting could be swapped under its name mid-check into a false "signed". Opened
+    /// again by `path` sharing reading and writing only (nothing can be renamed over the name, nor
+    /// the file renamed away or deleted, while it is open), as itself (a link there is opened as
+    /// the link, never followed), and it must be the very file `first` is (by volume and index).
+    /// A sharing violation (another program holds it with delete access, or shares no reading) is
+    /// "in use".
+    pub(super) fn hold_by_name(path: &Path, first: &std::fs::File) -> Result<std::fs::File, String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let held = match std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
+            Ok(f) => f,
+            Err(e) if e.raw_os_error() == Some(32) => return Err(super::IN_USE.into()),
+            Err(e) => return Err(super::super::text::clean(&e.to_string())),
+        };
+        if same_file(first, &held) { Ok(held) } else { Err(super::CHANGED.into()) }
+    }
+
+    /// Two handles on one file: the same volume and file id, both known.
+    pub(super) fn same_file(a: &std::fs::File, b: &std::fs::File) -> bool {
+        let id = |f: &std::fs::File| super::super::sys::file_key(f).filter(|k| k.usable()).map(|k| (k.serial, k.id));
+        matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
     }
 
     /// The catalog check for a file that carries no signature of its own.
