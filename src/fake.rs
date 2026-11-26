@@ -519,6 +519,15 @@ impl Machine for FakeMachine {
         Ok(())
     }
 
+    /// The command line's route: as `run_and_wait` (the same log line, the same effect).
+    fn start_and_wait(&self, program: &Path, args: &str, limit: Duration) -> Result<(), String> {
+        self.run_and_wait(program, args, 0, limit)
+    }
+
+    fn may_write_profile(&self, _dir: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
     fn service_stop(&self, name: &str, _wait: Duration) -> Result<bool, String> {
         self.write(format!("stop {name}"))?;
         let Some(mut s) = self.pc.service(name)? else { return Err("The specified service does not exist as an installed service.".into()) };

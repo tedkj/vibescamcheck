@@ -35,6 +35,9 @@ pub const MAX_RECORDS: usize = 2_000;
 /// deleted only when the user chooses Delete (RSC12-1, Ted's call 2026-10-29: `Journal::due`).
 pub const BACKUP_DAYS: i64 = 30;
 pub const BACKUP_OTHER_PCS: usize = 3;
+/// What a pending uninstall record of VibeScamCheck-cli.exe says until right before its program is
+/// started (in `settled`, taken off then): a record still saying it was never started.
+pub const UNINSTALL_NOT_STARTED: &str = "not started yet";
 /// How long a service may take to stop.
 pub const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -731,6 +734,9 @@ pub fn settle(m: &dyn Machine, r: &Record, scratch: &std::path::Path) -> Option<
             })
         }
         Change::CleanUndo { .. } => Some((Status::Failed("not known whether it finished: look at the browser's notification settings".into()), format!("{at}: VibeScamCheck stopped during the undo"))),
+        // VibeScamCheck-cli.exe marks its uninstall record "not started yet" until right before the
+        // start: one that still says so was never started.
+        Change::Uninstall { .. } if r.settled.as_deref() == Some(UNINSTALL_NOT_STARTED) => Some((Status::Failed("not made: VibeScamCheck stopped before the uninstaller started".into()), format!("{at}: the uninstaller had not been started"))),
         Change::Uninstall { .. } => Some((Status::Failed("not known whether it finished: look in Settings, Apps".into()), format!("{at}: VibeScamCheck stopped while the uninstaller ran"))),
         Change::Recycle { path, .. } => Some(match m.stat(path) {
             Ok(None) => (Status::Done, format!("{at}: the file is gone")),

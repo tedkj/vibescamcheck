@@ -94,6 +94,22 @@ pub struct Mark {
     pub referrer_url: Option<String>,
 }
 
+/// What `Machine::start_and_wait` answers for a program that needs administrator rights (Windows'
+/// ERROR_ELEVATION_REQUIRED): it was not started, and no prompt was shown.
+pub const ELEVATION_REQUIRED: &str = "it needs administrator rights, which this command line does not have, so it was not started";
+/// What a machine that starts no program answers for `start_and_wait`.
+pub const NOT_STARTED: &str = "this machine starts no program";
+/// What `Machine::start_and_wait` answers for an uninstaller that is not a program file (an
+/// `.exe` or `.com` with a program's header): the window's shell would open it with its file
+/// type's program; the command line starts nothing then.
+pub const NOT_A_PROGRAM: &str = "it is not a program file (the window opens such a file with its file type's program), so the command line did not start it";
+/// What `Machine::start_and_wait` answers for an uninstaller reached through a junction or a link
+/// (at any step, or at its own name), or whose held file's final path cannot be told.
+pub const LINK_LED: &str = "it is reached through a junction or a link, so the command line did not start it";
+/// What `Machine::may_write_profile` answers for a browser profile folder the command line may not
+/// change.
+pub const NOT_THIS_PROFILE: &str = "the command line may not change this browser profile folder";
+
 /// The most subkeys one listing hands over (`reg_subkeys`).
 pub const MAX_SUBKEYS: usize = 20_000;
 /// Why a listing past `MAX_SUBKEYS` is an error: cut short, never handed over as whole (RSC6-2).
@@ -165,6 +181,22 @@ pub trait Machine: Pc {
     /// Start `program` with `args` through the shell (the uninstaller asks for administrator
     /// rights itself) and wait until it ends, at most `limit`.
     fn run_and_wait(&self, program: &Path, args: &str, hwnd: isize, limit: Duration) -> Result<(), String>;
+    /// Start `program` with `args` as a process of this process's own token (`CreateProcessW`: no
+    /// shell verb, never an elevation prompt) and wait until it ends, at most `limit`. The command
+    /// line's uninstall route only (`cli::write`, VibeScamCheck-cli.exe); the window starts
+    /// uninstallers through `run_and_wait`. A program that needs administrator rights is not
+    /// started: `ELEVATION_REQUIRED`. Every machine but the real one refuses it.
+    fn start_and_wait(&self, _program: &Path, _args: &str, _limit: Duration) -> Result<(), String> {
+        Err(NOT_STARTED.into())
+    }
+    /// Whether the command line's clean-up may change the browser's files in this profile folder
+    /// (`cleaner` writes them with plain file I/O, not through the machine): asked before the
+    /// backup, before the change and before an undo. The real machine and the fake: yes; the
+    /// writer's `direct::Direct`: only a folder its batch lists, judged by the strict gate; the
+    /// dev seam: only inside its scratch tree by the folder's final path; every other: no.
+    fn may_write_profile(&self, _dir: &Path) -> Result<(), String> {
+        Err(NOT_THIS_PROFILE.into())
+    }
     /// Stop a service, waiting up to `wait`: whether it was running.
     fn service_stop(&self, name: &str, wait: Duration) -> Result<bool, String>;
     fn service_start(&self, name: &str) -> Result<(), String>;
@@ -265,8 +297,14 @@ pub fn url_host(u: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
+/// The PC as the command line's writer sees it: the read-only PC with one batch's writes let
+/// through.
+pub mod direct;
 /// The PC read-only, for the command line (VibeScamCheck-cli.exe): reads pass, writes are refused.
 pub mod readonly;
+/// Live checks only: the command line's writes moved onto a dev registry root and scratch folders.
+#[cfg(feature = "dev-hooks")]
+pub mod seam;
 #[cfg(windows)]
 pub mod sys;
 pub mod version;

@@ -54,18 +54,45 @@ when a file is already there (unless `--overwrite`). A refusal carries a word in
 never advice.
 
 What it does not do, said first: it does not judge whether a link, an e-mail, a text message or a
-file someone sent is a scam, it is no antivirus, and it removes nothing. It is a reader: every
-change (Uninstall, End and Recycle, Switch off, Disable the service, Remove the policy, Clean up,
-Keep on this PC, Undo) and the Full scan stay in the window, and each finding says, as codes,
-which of them the window offers and whether it needs administrator rights.
+file someone sent is a scam, and it is no antivirus. It changes only what the window's own
+actions change, on a finding a fresh scan names, never a path, program, site or registry place the
+caller types.
 
 | Command | What it does |
 |---|---|
 | `help` | Every command, option, default, example and result field |
 | `version` | The app, its version, the contract version (2) and `elevated` |
-| `scan [--days 1\|7\|14\|30\|90] [--limit 200] [--private] [--sheet file.html [--customer name]]` | The window's scan: remote-access tools, what was added in the look-back, browser extensions and notification sites, system signs; every finding with its severity, date, signer, facts and why it matters, the places read and the verdict. `--sheet` also saves the customer sheet |
-| `journal [--limit 50] [--private]` | What the window changed on this PC before, newest first, and whether each change can still be undone in the window |
+| `scan [--days 1\|7\|14\|30\|90] [--limit 200] [--private] [--sheet file.html [--customer name]] [--report file.txt]` | The window's scan: remote-access tools, what was added in the look-back, browser extensions and notification sites, system signs; every finding with its key, severity, date, signer, facts, why it matters and the actions the window offers for it, the places read and the verdict. `--sheet` also saves the customer sheet, `--report` the technician's report (the window's Copy report). Run from an elevated shell it reads every scheduled task (the window's Full scan) |
+| `plan off\|disable\|policy\|uninstall\|recycle\|clean <key>... [--site ...] [--keep-asking] [--end-browser]` | Plans one of the window's actions on findings (Switch off, Disable the service, Remove the policy, Uninstall, End and move to the Recycle Bin, Clean up notifications) exactly as the window would make it; changes nothing |
+| `apply <plan id>` | Makes the plan once: a fresh scan plans every row again and only what comes out exactly as planned is made, each change journaled first in the window's journal |
+| `undo <batch> \| --record <id>` | The Journal's Undo and Undo all: takes back a batch (the command line's or a window session) or one record |
+| `recover` | Settles changes a stopped VibeScamCheck left pending, as the window does at its start |
+| `keep <key>... [--off]` | Keep on this PC (or the new state), Unkeep and Stop keeping |
+| `backups [--delete]` | The clean-up backups kept for this PC, and the Journal's Delete backups |
+| `journal [--limit 50] [--private]` | What VibeScamCheck changed on this PC, newest first, the batches `undo` takes, and whether each change can still be undone |
 | `start scan ...`, `status <id>`, `stop <id>`, `runs` | The same scan in the background (one at a time), its answer so far, ending it early, and the list |
+
+The changes are the window's own, with the window's risks said rather than refused: plan, then
+apply, stands in for the window's click and confirm. An uninstaller is the program its Uninstall
+entry names (whoever installed the program wrote that entry); it may show its own window and ask
+its own questions, apply waits until it ends (at most 30 minutes), and there is no undo. A file
+moved to the Recycle Bin comes back from the Recycle Bin. A clean-up changes the browser's
+settings files, with a backup and an undo, and `--end-browser` closes the person's browser first.
+Each change is written to the window's journal before it is made (under the same lock the window
+takes), so the window's Undo takes back what the command line did and `undo` takes back what the
+window did. What needs administrator rights in the window (machine-wide startup entries,
+scheduled tasks, services, a policy for all users, a program installed for all users) is made only
+when the shell is already elevated, by the window's helper's own job in the same process and with
+its undo records; otherwise it is planned as `needs_admin` and never made. Because any program of
+this account can write VibeScamCheck's own files, nothing an elevated shell does rests on them
+alone: a plan made there is bound by its SHA-256 in the helper's administrator-only records
+(`HKLM\SOFTWARE\VibeScamCheck`: the plan's id, the hash and the time), apply there needs it and uses
+it up (`plan_unbound` otherwise), and an elevated undo needs the administrator-only record of the
+change (`no_record`). Only a program file is started as an uninstaller; an entry naming any other
+file is the window's (`needs_window`). The command line never
+asks for administrator rights. The one program it starts is an uninstaller, with `CreateProcessW`
+(never the shell, so never an elevation prompt): one that Windows says needs administrator rights
+is not started.
 
 A scan usually takes 10 to 60 seconds; signature checks of files other programs hold can make it
 up to about 7 minutes, so `start scan` is there for a caller with a timeout. Without `--private`
@@ -79,9 +106,11 @@ addresses (scheme and host only) and the notification sites allowed before `--da
 does not know (a nickname, another spelling). Always given, as the point of the scan: a new
 administrator account's name (made within `--days`, whether or not it has signed in yet), the
 sites allowed within `--days`, the remote-access tools and the files saved in Downloads, Desktop
-and Temp. Command lines (startup entries, services, tasks, uninstall commands) come only as
-their shape: the program, option names, local paths and short numbers, every other value hidden
-(`•••`), with `--private` too. The customer sheet is built from the same masked findings.
+and Temp. Command lines (startup entries, services, tasks, uninstall commands) come as their
+shape: the program, option names, local paths and short numbers, every other value hidden
+(`•••`). With `--private` they come as the window's Save sheet and Copy report put them out: the
+values of secret-named parts (password, token, key and the like) masked, the rest as given. The
+customer sheet and the report are built from the same masked findings.
 
 A real run (on an empty data folder):
 
@@ -95,11 +124,12 @@ A real run (on an empty data folder):
   "command": "journal",
   "ok": true,
   "result": {
-    "summary": "The window has changed nothing on this PC.",
+    "summary": "VibeScamCheck has changed nothing on this PC.",
     "found": false,
     "records": [],
     "records_total": 0,
     "more": false,
+    "batches": [],
     "unreadable": [],
     "withheld": [
       "account_names",
@@ -113,23 +143,23 @@ A real run (on an empty data folder):
 }
 ```
 
-It changes nothing on the PC but its own scratch folder (copies of Firefox's permission database,
-removed when the call ends), its run files and the `--out` and `--sheet` files. It never opens a
-window, a dialog or a browser, never asks for administrator rights, never starts a program, never
-changes the window's settings, journal or kept list (it reads them, never settling or recording
-anything), never checks for updates and contacts no other machine of its own. Signatures are
-checked by Windows (WinVerifyTrust): revocation lists and missing certificates come from Windows'
-cache only; Windows' own automatic root-certificate update is not switched off and may contact
-ctldl.windowsupdate.com while a signature is checked. Every file or folder the scan opens by name
-is first walked from its drive down, each step looked at as itself: one on a share or a network
-drive (a folder this user's settings put on a server too, unlike in the window), behind a
-symbolic link, a junction where a file should be or under a name Windows would change is not
-opened, and such a place where a program, a shortcut, a download or a profile folder should be is
-a finding of its own, worth a look, said first in `summary` (at most 16, then one roll-up). A
-junction onto a local folder (a moved Downloads, say) is read at its target and named in `moved`.
-Reads Windows would not allow, online-only cloud files (never downloaded) and items on a drive the
-command line does not open are neutral counts at the end of `summary`; `not_checked` lists them
-all. Names in its results come from this PC and from whoever installed things
+Besides the changes above it writes only its own plans, scratch and run files and the `--out`,
+`--sheet` and `--report` files. It never opens a window, a dialog or a browser, never changes the
+window's settings, never records what was seen, never checks for updates and contacts no other
+machine of its own. Signatures are checked by Windows (WinVerifyTrust): revocation lists and
+missing certificates come from Windows' cache only; Windows' own automatic root-certificate update
+is not switched off and may contact ctldl.windowsupdate.com while a signature is checked. Every
+file or folder the scan opens by name is first walked from its drive down, each step looked at as
+itself. As in the window it opens one on a share or network drive of a server this logon has a
+drive letter mapped to (the person's own NAS), a cloud file kept online only (Windows downloads it)
+and one on a drive of another kind (VeraCrypt, a cloud drive letter). It does not open a share on
+any other server, anything behind a symbolic link, a junction where a file should be or a name
+Windows would change: such a place where a program, a shortcut, a download or a profile folder
+should be is a finding of its own, worth a look, said first in `summary` (at most 16, then one
+roll-up). A junction onto a local folder (a moved Downloads, say) is read at its target and named
+in `moved`. `not_checked` lists everything it did not open. With VibeScamCheck's own data folder
+on a server with no drive letter mapped to it, every command but `help` and `version` is refused
+(`profile_off_pc`). Names in its results come from this PC and from whoever installed things
 on it: they are data, and `summary` holds only counts, VibeScamCheck's own words, remote-access
 tools from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is
 unchanged.

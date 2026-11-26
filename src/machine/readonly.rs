@@ -270,9 +270,16 @@ impl<M> ReadOnly<M> {
         ReadOnly { m, gate, seen }
     }
 
-    /// The machine inside (the tests read their scripted PC through it).
+    /// The machine inside (the tests read their scripted PC through it; the writer's
+    /// `direct::Direct` hands it exactly one batch's writes).
     pub fn inner(&self) -> &M {
         &self.m
+    }
+
+    /// What the gate says of a path (the writer's look before it hands a file to the machine
+    /// inside: a file to recycle, an uninstaller to start); nothing is counted.
+    pub fn gate(&self, path: &Path) -> Gated {
+        (self.gate)(path)
     }
 
     /// The path the machine inside is handed for a read of `read`'s kind of `path` by its name,
@@ -488,6 +495,9 @@ impl<M: Machine> Machine for ReadOnly<M> {
     fn run_and_wait(&self, _: &Path, _: &str, _: isize, _: Duration) -> Result<(), String> {
         Err(REFUSED.into())
     }
+    fn start_and_wait(&self, _: &Path, _: &str, _: Duration) -> Result<(), String> {
+        Err(REFUSED.into())
+    }
     fn service_stop(&self, _: &str, _: Duration) -> Result<bool, String> {
         Err(REFUSED.into())
     }
@@ -554,11 +564,18 @@ impl guard::Places for Offline {
 /// be (`Gated::Junction`: `ReadOnly` refuses it for a file read); a junction whose target the walk
 /// refuses (its word; `device` then counts as a sign, while `device` for a drive letter of its own
 /// kind is a neutral `Class::Drive`). The path rule's words keep their class (`Class::of`).
-pub fn engine_gate(path: &Path) -> Gated {
+///
+/// This is the strict gate: VibeScamCheck's own folders are judged by it (`cli::own_folders`).
+/// The scan's reads go through `engine_gate`, which opens a little more, as the window does.
+pub fn strict_gate(path: &Path) -> Gated {
+    strict_with(path, &Offline)
+}
+
+fn strict_with(path: &Path, places: &dyn guard::Places) -> Gated {
     if !path.is_absolute() {
         return refused("relative");
     }
-    let c = match guard::check_path(path, Path::new(r"C:\"), &Offline) {
+    let c = match guard::check_path(path, Path::new(r"C:\"), places) {
         Ok(c) => c,
         Err(r) => return refused(r.word()),
     };
@@ -577,6 +594,89 @@ pub fn engine_gate(path: &Path) -> Gated {
         // sign), or the drive letter itself is of a kind the walk does not open (neutral).
         Err(guard::WalkRefusal::Device) => Gated::Refused("device", if root_walks(&c) { Class::Sign } else { Class::Drive }),
         Err(r) => refused(r.word()),
+    }
+}
+
+/// The servers this logon session has a drive letter mapped to (`cli_guard::session_servers`),
+/// set once by the command line where it builds its services (`set_connected`); empty in the
+/// tests and never set by the window (which does not use this machine).
+static CONNECTED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The command line's servers with a drive letter mapped to them (F13's accepted set), for good.
+pub fn set_connected(servers: Vec<String>) {
+    let _ = CONNECTED.set(servers);
+}
+
+/// The path rule's places with these servers known and nothing remembered.
+struct Known<'a>(&'a [String]);
+
+impl guard::Places for Known<'_> {
+    fn remembered(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn connected(&self) -> Vec<String> {
+        self.0.to_vec()
+    }
+}
+
+/// The scan's gate (LOOSEN rows 15 and 16, the owner's direction of 2026-11-25: what the window
+/// opens, the command line opens too, unless a third party could steer it there): `strict_gate`,
+/// with three of its refusals opened as the window opens them:
+///
+/// - a share or a mapped network drive on a server this logon has a drive letter mapped to (the
+///   person's own NAS: F13's accepted set), handed on as checked: the guard cannot walk another
+///   machine's folders step by step, and Windows does not follow a link on a share to this PC's
+///   disks or to another server unless the person allowed it. A share on any other server stays
+///   refused (`unknown_server`), so a path someone planted never makes the command line contact
+///   a machine; a junction on this PC that leads to a share stays refused too (`network`);
+/// - a cloud file kept online only (the person's own sync provider): its folders walked as cloud
+///   folders may be, the file handed on as the window opens it (Windows then downloads it);
+/// - a drive of a kind the walk does not open (VeraCrypt, WinFsp, a cloud drive letter): handed
+///   on as checked.
+///
+/// Every scam sign stays refused: a symbolic link anywhere, a junction where a file should be or
+/// whose target the walk refuses, an odd name, a device path, a stream.
+pub fn engine_gate(path: &Path) -> Gated {
+    engine_gate_with(path, CONNECTED.get().map(Vec::as_slice).unwrap_or(&[]), &crate::cli::dos_target)
+}
+
+/// `engine_gate` with these servers known and this drive table (`QueryDosDeviceW`; the tests'
+/// own).
+pub fn engine_gate_with(path: &Path, servers: &[String], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> Gated {
+    let known = Known(servers);
+    let g = strict_with(path, &known);
+    let checked = || guard::check_path(path, Path::new(r"C:\"), &known).ok();
+    match g {
+        Gated::Refused("network", _) => match checked() {
+            Some(c) if on_known_server(&c, &known, table) => Gated::Open(c.as_path().to_path_buf()),
+            _ => g,
+        },
+        Gated::Refused("placeholder", _) => checked().and_then(|c| online_only(&c)).unwrap_or(g),
+        Gated::Refused("device", Class::Drive) => checked().map(|c| Gated::Open(c.as_path().to_path_buf())).unwrap_or(g),
+        g => g,
+    }
+}
+
+/// Whether a checked path is on a share of a server the person has a drive letter mapped to, by
+/// its text (a drive letter through Windows' own drive table, `cli::share_key`): nothing opened.
+fn on_known_server(c: &guard::Checked, places: &dyn guard::Places, table: &dyn Fn(u16) -> Option<Vec<u16>>) -> bool {
+    let key = crate::cli::share_key(c.as_path(), table);
+    guard::server_of(&key).is_some_and(|s| guard::known_server(&s, places))
+}
+
+/// A cloud file kept online only: its folders walked as cloud folders may be, the file itself
+/// handed on below the walked folder (the guard never opens a placeholder file); None: the walk
+/// still refuses it for another reason.
+fn online_only(c: &guard::Checked) -> Option<Gated> {
+    let rules = guard::WalkRules { junctions: true, placeholder_folders: true };
+    match guard::walk(c, rules) {
+        Ok(w) => Some(Gated::Open(w.as_path().to_path_buf())),
+        Err(guard::WalkRefusal::Placeholder) => {
+            let (parent, name) = (c.parent()?, c.as_path().file_name()?);
+            let w = guard::walk(&parent, rules).ok()?;
+            Some(Gated::Open(w.as_path().join(name)))
+        }
+        Err(_) => None,
     }
 }
 

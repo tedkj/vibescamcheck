@@ -1074,10 +1074,11 @@ impl App {
         let session = fresh_id((svc.now)());
         let app = Rc::new(App {
             ui: ui.as_weak(),
-            // VibeScamCheck-cli.exe may write the journal one day: every write under its lock (F17).
+            // VibeScamCheck-cli.exe writes the journal too (plan/apply/undo): every write under its lock (F17).
             journal_store: Store::new(local.join("journal.json")).locked(),
             seen_store: Store::new(local.join("seen.json")),
-            kept_store: Store::new(local.join("kept.json")),
+            // VibeScamCheck-cli.exe's `keep` writes kept.json too: every write under its lock.
+            kept_store: Store::new(local.join("kept.json")).locked(),
             session,
             svc,
             store,
@@ -1250,7 +1251,7 @@ impl App {
         // prefs (X15RFAMBC-4).
         std::thread::spawn(move || {
             seen_store.flush();
-            kept_store.flush();
+            kept_store.flush_at_exit();
             journal_store.flush_at_exit();
             if let Some(store) = store {
                 store.flush();

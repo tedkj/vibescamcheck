@@ -420,6 +420,83 @@ fn can_recycle(path: &Path) -> Result<(), String> {
     }
 }
 
+/// An uninstaller the command line may start: an `.exe` or `.com` whose first bytes are a
+/// program's (`MZ`, and `PE\0\0` at the offset at 0x3C), read through the handle it hands back,
+/// opened without write or delete sharing so the file cannot be changed or replaced until it is
+/// dropped. Err: `NOT_A_PROGRAM`, or why it could not be read.
+pub fn program_file(program: &Path) -> Result<std::fs::File, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::windows::fs::OpenOptionsExt;
+    let ext = program.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if !matches!(ext.as_deref(), Some("exe" | "com")) {
+        return Err(super::NOT_A_PROGRAM.into());
+    }
+    // Reached through no junction or link at any step (the guard's walk, junctions not followed),
+    // and opened by the walked names without following a link at its own name.
+    let c = crate::cli_guard::check_path(program, Path::new(""), &crate::cli_guard::NoPlaces).map_err(|_| super::LINK_LED.to_string())?;
+    let walked = match crate::cli_guard::walk(&c, crate::cli_guard::WalkRules::default()) {
+        Ok(w) if !w.is_folder() && w.steps_unseen() == 0 => w,
+        _ => return Err(super::LINK_LED.into()),
+    };
+    let mut f = std::fs::OpenOptions::new().read(true).share_mode(1).custom_flags(0x0020_0000).open(walked.as_path()).map_err(|e| io_words(&e))?;
+    if f.metadata().map(|m| std::os::windows::fs::MetadataExt::file_attributes(&m) & 0x410 != 0).unwrap_or(true) {
+        return Err(super::LINK_LED.into());
+    }
+    let mut head = [0u8; 64];
+    let pe = f.read_exact(&mut head).is_ok() && &head[..2] == b"MZ" && {
+        let at = u32::from_le_bytes([head[60], head[61], head[62], head[63]]);
+        let mut sig = [0u8; 4];
+        at < (1 << 20) && f.seek(SeekFrom::Start(u64::from(at))).is_ok() && f.read_exact(&mut sig).is_ok() && &sig == b"PE\0\0"
+    };
+    if !pe {
+        return Err(super::NOT_A_PROGRAM.into());
+    }
+    Ok(f)
+}
+
+/// The final path of an open file (`GetFinalPathNameByHandleW`, `\\?\` form), NUL-ended.
+fn held_final_path(f: &std::fs::File) -> Option<Vec<u16>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+    let mut buf = vec![0u16; 32_768];
+    // SAFETY: an open handle and a buffer of the length given.
+    let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+    if n == 0 || n >= buf.len() {
+        return None;
+    }
+    buf.truncate(n);
+    // `\\?\C:\...` handed to the child as its own name breaks programs that read it back (the .NET
+    // Framework among them): a drive path that fits MAX_PATH goes without the prefix (it names
+    // the same file: the held handle keeps it and every folder above it from being renamed).
+    let pre: Vec<u16> = r"\\?\".encode_utf16().collect();
+    let drive = buf.len() >= 7 && buf[..4] == pre[..] && buf[5] == u16::from(b':') && buf[4] < 128 && (buf[4] as u8).is_ascii_alphabetic();
+    if drive && buf.len() - 4 < 260 {
+        buf.drain(..4);
+    }
+    buf.push(0);
+    Some(buf)
+}
+
+/// This process's environment as a CreateProcessW block (UTF-16, `name=value` each ended, one more
+/// end), without VibeScamCheck's own `VIBESCAMCHECK_*` variables.
+fn child_environment() -> Vec<u16> {
+    let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(k, _)| !k.to_string_lossy().to_ascii_uppercase().starts_with("VIBESCAMCHECK_")).collect();
+    vars.sort_by_key(|(k, _)| k.to_string_lossy().to_ascii_uppercase());
+    use std::os::windows::ffi::OsStrExt;
+    let mut out = Vec::new();
+    for (k, v) in vars {
+        out.extend(k.encode_wide());
+        out.push(u16::from(b'='));
+        out.extend(v.encode_wide());
+        out.push(0);
+    }
+    if out.is_empty() {
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
 fn recycle_one(path: &Path, owner: isize) -> Result<(), String> {
     use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows_sys::Win32::UI::Shell::{FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE, FileOperation, SHCreateItemFromParsingName};
@@ -852,6 +929,59 @@ impl Machine for SystemMachine {
                 return Err(format!("it is still running after {} minutes", limit.as_secs() / 60));
             }
         }
+        Ok(())
+    }
+
+    /// The command line's uninstall route: the program and arguments the window would hand
+    /// `ShellExecuteExW` "open", started by `CreateProcessW` with this process's own token (so
+    /// Windows answers ERROR_ELEVATION_REQUIRED for a program that needs administrator rights
+    /// instead of the elevation prompt the shell would show). Only a real program file is started
+    /// (`program_file`: `.exe` or `.com` with a program's header, read through the handle held,
+    /// without write or delete sharing, until the process is made): the shell would open any other
+    /// file with its file type's program. `lpApplicationName` is that very file, so Windows never
+    /// searches for one. The child gets a console of its own (a console uninstaller never writes
+    /// into the caller's), the program's own folder as its working folder, this environment
+    /// without VibeScamCheck's own `VIBESCAMCHECK_*` variables, no handles; it is shown normally
+    /// and waited for as the window waits.
+    fn start_and_wait(&self, program: &Path, args: &str, limit: Duration) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, WaitForSingleObject};
+        let held = program_file(program)?;
+        // The file checked and held, by its final path from that very handle: a step retargeted
+        // after the check cannot make Windows start another file.
+        let app = held_final_path(&held).ok_or_else(|| super::LINK_LED.to_string())?;
+        let shown = program.to_string_lossy();
+        let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
+        let line = if args.is_empty() { format!("\"{shown}\"") } else { format!("\"{shown}\" {args}") };
+        let mut line = text_wide(&line);
+        let dir = program.parent().map(crate::host::wide_path);
+        let env = child_environment();
+        // SAFETY: zeroed plain structs with their size set; the strings and the environment block
+        // outlive the call; the handles it gives are closed below.
+        let r = unsafe {
+            let mut si: STARTUPINFOW = std::mem::zeroed();
+            si.cb = size_of::<STARTUPINFOW>() as u32;
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = 1;
+            let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+            let made = CreateProcessW(app.as_ptr(), line.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, env.as_ptr().cast(), dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), &si, &mut pi);
+            drop(held);
+            if made == 0 {
+                let e = windows_sys::Win32::Foundation::GetLastError();
+                return Err(if e == 740 { super::ELEVATION_REQUIRED.into() } else { text::os_words(e) });
+            }
+            CloseHandle(pi.hThread);
+            let h = Ph(pi.hProcess);
+            WaitForSingleObject(h.0, limit.as_millis().min(u32::MAX as u128 - 1) as u32)
+        };
+        match r {
+            WAIT_OBJECT_0 => Ok(()),
+            WAIT_TIMEOUT => Err(format!("it is still running after {} minutes", limit.as_secs() / 60)),
+            _ => Err(format!("it was started, but waiting for it failed ({})", io_words(&std::io::Error::last_os_error()))),
+        }
+    }
+
+    fn may_write_profile(&self, _dir: &Path) -> Result<(), String> {
         Ok(())
     }
 
