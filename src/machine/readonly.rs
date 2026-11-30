@@ -59,7 +59,8 @@ pub const READS: &[&str] = &["folder", "file", "shortcut", "signature", "stream"
 pub enum Class {
     /// A scam sign in itself where a program, a shortcut, a download or a profile folder should
     /// sit: a symbolic link (or any name surrogate but a judged junction), a junction that IS the
-    /// item where a file should be, a junction whose target the walk refuses, a stream, a name
+    /// item where a file should be, a junction whose target the walk refuses, a loop of junctions
+    /// (or more than 8 junctions and subst drives on one way: `too_deep`, N3-1), a stream, a name
     /// Windows would change, a device path the path rule refuses (`\\.\`, GLOBALROOT spellings).
     Sign,
     /// Another machine: a share (`unknown_server`, `verbatim_share`, `server_form`) or a network
@@ -71,7 +72,7 @@ pub enum Class {
     /// own: VeraCrypt, WinFsp, a cloud drive letter); neutral.
     Drive,
     /// Windows would not let it look, or no full path, or a race (`unknown_folder`, `relative`,
-    /// `not_a_path`, `not_a_folder`, `too_deep`, `changed`); neutral.
+    /// `not_a_path`, `not_a_folder`, `changed`); neutral.
     Access,
 }
 
@@ -95,7 +96,7 @@ impl Class {
         match code {
             "placeholder" => Class::Cloud,
             "network" | "unknown_server" | "verbatim_share" | "server_form" => Class::Share,
-            "link" | "stream" | "odd_name" | "device" => Class::Sign,
+            "link" | "stream" | "odd_name" | "device" | "too_deep" => Class::Sign,
             _ => Class::Access,
         }
     }
@@ -125,8 +126,9 @@ pub enum Gated {
     /// point). A file there is read as any other; a folder there may refuse its listing, and that
     /// refusal is counted as not looked at (Windows would not let it), the neutral count.
     Blind(PathBuf),
-    /// Not there: the walk could not root it or found its first step missing (SCAM3-N-2). Nothing
-    /// is opened; the machine inside is never asked.
+    /// Not there: the walk could not root it or found its first step missing (SCAM3-N-2), or found
+    /// a step missing inside a junction's target on the way (N3-3). Nothing is opened; the machine
+    /// inside is never asked.
     Absent,
     /// Not opened, for this code word (one of `CODES`), of this class.
     Refused(&'static str, Class),
@@ -218,6 +220,10 @@ struct Seen {
     items: Vec<Item>,
     keys: std::collections::HashSet<String>,
     counts: Counts,
+    /// Reads made at another place than the path as the scan had it (N3-2): the path, and where
+    /// it was read (a junction, a subst drive or a short name on the way), once per path.
+    read_at: Vec<(PathBuf, PathBuf)>,
+    read_keys: std::collections::HashSet<String>,
 }
 
 impl NotChecked {
@@ -244,6 +250,20 @@ impl NotChecked {
     pub fn items(&self) -> (Vec<Item>, usize) {
         let s = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         (s.items.clone(), s.counts.total)
+    }
+
+    /// A read of `path` made at `at` (N3-2: the walked path, without its verbatim prefix), kept
+    /// once per path, at most `ITEMS_KEPT`.
+    pub fn add_read_at(&self, path: &Path, at: &Path) {
+        let mut s = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if s.read_at.len() < ITEMS_KEPT && s.read_keys.insert(path.to_string_lossy().to_lowercase()) {
+            s.read_at.push((path.to_path_buf(), at.to_path_buf()));
+        }
+    }
+
+    /// The reads made at another place, in the order met (`add_read_at`).
+    pub fn reads_at(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read_at.clone()
     }
 
     /// How many there were of each class.
@@ -299,13 +319,30 @@ impl<M> ReadOnly<M> {
             }
             (Judged::Refused(not_opened(code)), false)
         };
+        let open = |p: PathBuf, blind: bool| {
+            self.note_read_at(path, &p);
+            (Judged::Open(p), blind)
+        };
         match (self.gate)(path) {
-            Gated::Open(p) => (Judged::Open(p), false),
-            Gated::Blind(p) => (Judged::Open(p), true),
+            Gated::Open(p) => open(p, false),
+            Gated::Blind(p) => open(p, true),
             Gated::Junction(_) if want == Want::File => refuse("link", Class::Sign),
-            Gated::Junction(p) => (Judged::Open(p), false),
+            Gated::Junction(p) => open(p, false),
             Gated::Absent => (Judged::Absent, false),
             Gated::Refused(code, class) => refuse(code, class),
+        }
+    }
+
+    /// N3-2: a read the gate hands on at another place than the path as the scan had it (beyond
+    /// case and the verbatim prefix: a junction, a subst drive or a short name on the way) is kept,
+    /// so a finding about that path can say where it was read.
+    fn note_read_at(&self, path: &Path, at: &Path) {
+        if !path.is_absolute() {
+            return;
+        }
+        let at = plain(at);
+        if !same_text(&at, &plain(&guard::verbatim(path, Path::new(r"C:\")))) {
+            self.seen.add_read_at(path, &at);
         }
     }
 
@@ -553,7 +590,9 @@ impl guard::Places for Offline {
 /// followed (its word). Open: the path the walk built from the names it found, which is what the
 /// machine inside opens. A path missing BELOW its first step is handed on in its checked verbatim
 /// form (its drive and first folder were walked; nothing below the missing step can be opened, so
-/// the machine inside says "not there" in its own words). Missing at step 0, which the walk also
+/// the machine inside says "not there" in its own words), unless the missing step is inside a
+/// junction's target on the way (the walk that takes no junction refuses it as a link): that is
+/// `Absent` (N3-3), so the typed text is never handed on through a junction. Missing at step 0, which the walk also
 /// says when it cannot resolve the drive letter at all (a per-session drive pointed anywhere), is
 /// `Absent`: no engine open on a drive the walk could not root (SCAM3-N-2).
 ///
@@ -565,7 +604,8 @@ impl guard::Places for Offline {
 /// refuses (its word; `device` then counts as a sign, while `device` for a drive letter of its own
 /// kind is a neutral `Class::Drive`). The path rule's words keep their class (`Class::of`).
 ///
-/// This is the strict gate: VibeScamCheck's own folders are judged by it (`cli::own_folders`).
+/// This is the strict gate: the writer's files are judged by it (`direct::Direct`); VibeScamCheck's
+/// own folders by the shared guard's `on_this_pc`, which answers as this gate's "not refused".
 /// The scan's reads go through `engine_gate`, which opens a little more, as the window does.
 pub fn strict_gate(path: &Path) -> Gated {
     strict_with(path, &Offline)
@@ -586,8 +626,16 @@ fn strict_with(path: &Path, places: &dyn guard::Places) -> Gated {
         Ok(w) if !same_text(w.as_path(), c.as_path()) && item_is_link(&c) => Gated::Junction(w.as_path().to_path_buf()),
         Ok(w) => Gated::Open(w.as_path().to_path_buf()),
         // Missing below the first step: the item itself may be a junction whose target is gone.
+        // Missing inside a junction's target on the way (N3-3): "not there", never the typed text
+        // handed on (Windows would resolve it through that junction again, unjudged).
         Err(guard::WalkRefusal::Missing { at }) if at > 0 => {
-            if item_is_link(&c) { Gated::Junction(c.as_path().to_path_buf()) } else { Gated::Open(c.as_path().to_path_buf()) }
+            if item_is_link(&c) {
+                Gated::Junction(c.as_path().to_path_buf())
+            } else if matches!(guard::walk(&c, guard::WalkRules::default()), Err(guard::WalkRefusal::Link)) {
+                Gated::Absent
+            } else {
+                Gated::Open(c.as_path().to_path_buf())
+            }
         }
         Err(guard::WalkRefusal::Missing { .. }) => Gated::Absent,
         // `device` from the walk: a junction on the way led to a device (its drive root walks: a
@@ -637,7 +685,7 @@ impl guard::Places for Known<'_> {
 /// Every scam sign stays refused: a symbolic link anywhere, a junction where a file should be or
 /// whose target the walk refuses, an odd name, a device path, a stream.
 pub fn engine_gate(path: &Path) -> Gated {
-    engine_gate_with(path, CONNECTED.get().map(Vec::as_slice).unwrap_or(&[]), &crate::cli::dos_target)
+    engine_gate_with(path, CONNECTED.get().map(Vec::as_slice).unwrap_or(&[]), &guard::dos_target)
 }
 
 /// `engine_gate` with these servers known and this drive table (`QueryDosDeviceW`; the tests'
@@ -658,9 +706,10 @@ pub fn engine_gate_with(path: &Path, servers: &[String], table: &dyn Fn(u16) -> 
 }
 
 /// Whether a checked path is on a share of a server the person has a drive letter mapped to, by
-/// its text (a drive letter through Windows' own drive table, `cli::share_key`): nothing opened.
+/// its text (a drive letter through Windows' own drive table, `cli_guard::share_key_with`):
+/// nothing opened.
 fn on_known_server(c: &guard::Checked, places: &dyn guard::Places, table: &dyn Fn(u16) -> Option<Vec<u16>>) -> bool {
-    let key = crate::cli::share_key(c.as_path(), table);
+    let key = guard::share_key_with(c.as_path(), table);
     guard::server_of(&key).is_some_and(|s| guard::known_server(&s, places))
 }
 
@@ -682,6 +731,17 @@ fn online_only(c: &guard::Checked) -> Option<Gated> {
 
 /// Every walk of the gate: junctions onto local folders judged by their targets.
 const JUNCTIONS: guard::WalkRules = guard::WalkRules { junctions: true, placeholder_folders: false };
+
+/// A path without its verbatim prefix (`\\?\C:\x` is `C:\x`, `\\?\UNC\srv\x` is `\\srv\x`), as
+/// documents show one.
+fn plain(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    match (s.get(..8), s.get(..4)) {
+        (Some(u), _) if u.eq_ignore_ascii_case(r"\\?\UNC\") => PathBuf::from(format!(r"\\{}", &s[8..])),
+        (_, Some(r"\\?\")) => PathBuf::from(&s[4..]),
+        _ => p.to_path_buf(),
+    }
+}
 
 fn same_text(a: &Path, b: &Path) -> bool {
     a.as_os_str().to_string_lossy().to_lowercase() == b.as_os_str().to_string_lossy().to_lowercase()

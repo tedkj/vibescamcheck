@@ -552,7 +552,7 @@ struct View {
 fn view(svc: &Services, days: i64, private: bool, now: i64) -> Result<View, Failure> {
     let m = (svc.machine)();
     svc.not_checked.clear();
-    let scratch = Scratch::new(svc)?;
+    let scratch = Scratch::new(svc, true)?;
     let sc = scan_pc(svc, m.clone(), now, &scratch.0, &mut |_| false);
     let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
     let files = window_files(svc, &guid);
@@ -759,7 +759,13 @@ fn browser_state(m: &dyn Machine, browser: Kind, dir: &Path) -> BrowserState {
 fn item_words(it: &Item, mk: &Masker) -> String {
     let words = match it {
         Item::Change { change, .. } => change.words(),
-        Item::Uninstall { shown, .. } => return format!("uninstaller: {}", mk.shape_of(shown, false)),
+        // The command as read from the uninstall entry (its program and arguments, never the
+        // cleaned `shown` form): the masker judges the raw text (`shape_of` caps it by characters
+        // and says when it was cut), only its output is cleaned.
+        Item::Uninstall { program, args, .. } => {
+            let raw = if args.is_empty() { format!("\"{}\"", program.to_string_lossy()) } else { format!("\"{}\" {args}", program.to_string_lossy()) };
+            return format!("uninstaller: {}", mk.shape_of(&raw, false));
+        }
         Item::Recycle { path, procs, .. } => Change::Recycle { path: path.clone(), ended: procs.iter().map(|p| p.0).collect() }.words(),
         Item::Clean { browser, sites, stop, end, .. } => {
             let mut s = format!("{}: {} to block{}", browser.name(), crate::text::count(sites.len(), "site", "sites"), if *stop { ", other sites stopped from asking" } else { "" });

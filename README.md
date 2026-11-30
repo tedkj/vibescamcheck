@@ -108,9 +108,11 @@ administrator account's name (made within `--days`, whether or not it has signed
 sites allowed within `--days`, the remote-access tools and the files saved in Downloads, Desktop
 and Temp. Command lines (startup entries, services, tasks, uninstall commands) come as their
 shape: the program, option names, local paths and short numbers, every other value hidden
-(`•••`). With `--private` they come as the window's Save sheet and Copy report put them out: the
-values of secret-named parts (password, token, key and the like) masked, the rest as given. The
-customer sheet and the report are built from the same masked findings.
+(`•••`). With `--private` they come as written with only the values that look like secrets hidden
+(a password, token or key option's value, a password in a URL, `Password=X`); it cannot promise to
+catch every secret (one given by position or after a harmlessly named option, an encoded one, one
+in a URL's path), so read a line before you pass it on (`help` lists the rest). The customer sheet
+and the report are built from the same masked findings.
 
 A real run (on an empty data folder):
 
@@ -156,10 +158,12 @@ and one on a drive of another kind (VeraCrypt, a cloud drive letter). It does no
 any other server, anything behind a symbolic link, a junction where a file should be or a name
 Windows would change: such a place where a program, a shortcut, a download or a profile folder
 should be is a finding of its own, worth a look, said first in `summary` (at most 16, then one
-roll-up). A junction onto a local folder (a moved Downloads, say) is read at its target and named
-in `moved`. `not_checked` lists everything it did not open. With VibeScamCheck's own data folder
-on a server with no drive letter mapped to it, every command but `help` and `version` is refused
-(`profile_off_pc`). Names in its results come from this PC and from whoever installed things
+roll-up), and so is a loop of junctions. A junction onto a local folder (a moved Downloads, say)
+is read at its target and named in `moved`; a finding about a file read that way says where
+(`Read at`). `not_checked` lists everything it did not open. With VibeScamCheck's own data folder
+on a server with no drive letter mapped to it, `scan` still runs with defaults (what the window
+saved there is not read, `saved_state: false`, and the summary says so first) and every other
+command but `help` and `version` is refused (`profile_off_pc`). Names in its results come from this PC and from whoever installed things
 on it: they are data, and `summary` holds only counts, VibeScamCheck's own words, remote-access
 tools from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is
 unchanged.

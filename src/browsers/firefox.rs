@@ -188,6 +188,11 @@ pub fn addons(v: &Value) -> Vec<Extension> {
 
 /// A copy of `permissions.sqlite` (and its `-wal`) in `scratch`, read and removed again.
 pub fn read_sites(dir: &Path, scratch: &Path) -> Result<Vec<Site>, String> {
+    read_sites_with(dir, scratch, crate::machine::readonly::companion())
+}
+
+/// `read_sites`, the command line's held route when `held` (`own_copy_dir_with`, `query_held`).
+fn read_sites_with(dir: &Path, scratch: &Path, held: bool) -> Result<Vec<Site>, String> {
     let db = dir.join("permissions.sqlite");
     // The command line's gate before anything is asked of the file, its size included (B-ScamCheck-1:
     // a stat follows a link too); the window has none. The path it hands back is the one looked at
@@ -200,28 +205,133 @@ pub fn read_sites(dir: &Path, scratch: &Path) -> Result<Vec<Site>, String> {
         Ok(m) if m.len() > super::MAX_FILE => return Err("permissions.sqlite is too large: not read".into()),
         Ok(_) => {}
     }
-    let copy_dir = own_copy_dir(scratch).map_err(|e| format!("permissions.sqlite could not be copied ({e})"))?;
-    struct Gone(PathBuf);
-    impl Drop for Gone {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _g = Gone(copy_dir.clone());
-    let target = copy_dir.join("permissions.sqlite");
-    // Each file copied from the path its gate handed back (judged before it was named here).
-    let copy = |named: &Path, from: PathBuf, to: PathBuf| super::guard(named, Err(std::io::Error::other(super::SHARE_SLOW)), move || std::fs::copy(&from, &to));
-    copy(&db, from, target.clone()).map_err(|e| format!("permissions.sqlite could not be read: {} (Firefox may hold it)", crate::text::clean(&e.to_string())))?;
+    let copy_dir = own_copy_dir_with(scratch, held).map_err(|e| format!("permissions.sqlite could not be copied ({e})"))?;
+    let target = copy_dir.path.join("permissions.sqlite");
+    // Each file copied from the path its gate handed back (judged before it was named here), into
+    // a file made new in the copy folder (by its handle for the command line: `Dest`).
+    let copy = |named: &Path, from: PathBuf, to: Dest| super::guard(named, Err(std::io::Error::other(super::SHARE_SLOW)), move || to.fill(&from));
+    copy(&db, from, copy_dir.dest("permissions.sqlite")?).map_err(|e| format!("permissions.sqlite could not be read: {} (Firefox may hold it)", crate::text::clean(&e.to_string())))?;
     let wal = dir.join("permissions.sqlite-wal");
     // The gate before the `-wal` is even looked for (B-ScamCheck-1); one it refuses leaves the
     // read not done, never done without it.
     let w = super::gate(&wal).map_err(|e| format!("permissions.sqlite-wal could not be read: {e}"))?;
     let (named, look) = (wal.clone(), w.clone());
     if super::guard(&named, false, move || look.is_file()) {
-        copy(&wal, w, copy_dir.join("permissions.sqlite-wal")).map_err(|e| format!("permissions.sqlite-wal could not be read: {}", crate::text::clean(&e.to_string())))?;
+        copy(&wal, w, copy_dir.dest("permissions.sqlite-wal")?).map_err(|e| format!("permissions.sqlite-wal could not be read: {}", crate::text::clean(&e.to_string())))?;
     }
-    let rows = query_sites(&target).map_err(|e| format!("permissions.sqlite could not be read ({e})"))?;
+    let rows = match &copy_dir.held {
+        Some(p) => {
+            // The names SQLite may make beside a WAL-mode copy (`-wal` when none was copied,
+            // `-shm`) taken first by our own empty files, made new by the folder's handle and
+            // held: SQLite then opens those, never a name someone else put there first.
+            if wal_mode(&target) {
+                for n in ["permissions.sqlite-wal", "permissions.sqlite-shm"] {
+                    if !p.files.borrow().iter().any(|(m, _)| m == n) {
+                        drop(copy_dir.dest(n)?);
+                    }
+                }
+            }
+            query_held(&target, &|| p.files.borrow_mut().clear())
+        }
+        None => query_sites(&target),
+    };
+    let rows = rows.map_err(|e| format!("permissions.sqlite could not be read ({e})"))?;
     Ok(rows)
+}
+
+/// Whether a database file says it is in WAL mode (its header's read and write versions are 2).
+fn wal_mode(db: &Path) -> bool {
+    use std::io::Read;
+    let mut h = [0u8; 20];
+    std::fs::File::open(db).and_then(|mut f| f.read_exact(&mut h)).is_ok() && h[18] == 2 && h[19] == 2
+}
+
+/// Where one copied file goes: a path (the window), or a file the command line made new by the
+/// copy folder's handle (`guard::open_in`: never replacing, never through a link).
+enum Dest {
+    Path(PathBuf),
+    File(std::fs::File),
+}
+
+impl Dest {
+    /// `from`'s bytes into the destination.
+    fn fill(self, from: &Path) -> std::io::Result<u64> {
+        match self {
+            Dest::Path(to) => std::fs::copy(from, &to),
+            Dest::File(mut to) => std::io::copy(&mut std::fs::File::open(from)?, &mut to),
+        }
+    }
+}
+
+/// One copy's folder (`own_copy_dir`): its path, and for the command line what holds it
+/// (`Pinned`). The window's is removed by path when dropped; the command line's by handle.
+struct CopyDir {
+    path: PathBuf,
+    held: Option<Pinned>,
+}
+
+/// The command line's copy folder, held from its creation until everything in it is deleted: its
+/// base (`firefox-read`, an own folder held), the folder itself (made new by the base's handle,
+/// then held as an own folder: shared for reading and writing, NEVER for deleting, so nobody can
+/// rename it or put a junction in its place), its name, and each file we made in it (made new by
+/// the folder's handle and kept open, also without delete sharing, until SQLite holds them).
+struct Pinned {
+    base: crate::cli_guard::OwnFolder,
+    folder: Option<crate::cli_guard::OwnFolder>,
+    name: String,
+    files: std::cell::RefCell<Vec<(String, std::fs::File)>>,
+}
+
+impl CopyDir {
+    /// The destination of the copied file `name` in this folder.
+    fn dest(&self, name: &str) -> Result<Dest, String> {
+        use crate::cli_guard as guard;
+        match &self.held {
+            None => Ok(Dest::Path(self.path.join(name))),
+            Some(p) => {
+                let folder = p.folder.as_ref().ok_or("the copy folder is gone")?;
+                // Made new (FILE_CREATE, a plain file), written by this handle; another handle on
+                // it is kept so the file stays held after the copy (shared for reading and writing,
+                // as SQLite opens it; nobody may rename or delete it meanwhile).
+                let how = guard::OpenIn { access: 0x4000_0000, share: 1 | 2, disposition: 2, options: 0x40, attributes: 0 };
+                let f = guard::open_in(folder.held(), std::ffi::OsStr::new(name), how).map_err(|e| format!("{name} could not be copied ({})", e.word()))?;
+                let keep = f.try_clone().map_err(|e| format!("{name} could not be copied ({})", crate::text::clean(&e.to_string())))?;
+                p.files.borrow_mut().push((name.to_string(), keep));
+                Ok(Dest::File(f))
+            }
+        }
+    }
+}
+
+impl Drop for CopyDir {
+    fn drop(&mut self) {
+        let Some(mut p) = self.held.take() else {
+            let _ = std::fs::remove_dir_all(&self.path);
+            return;
+        };
+        // The command line's: EVERYTHING in the held folder (our copies and whatever SQLite made
+        // beside them), listed through the folder's handle, each entry opened again as itself by
+        // that handle (a link is opened, and deleted, as the link: never followed) and deleted on
+        // its own handle; then the hold let go and the folder, now empty, opened as itself by the
+        // base's handle and deleted on that handle.
+        use crate::cli_guard as guard;
+        p.files.borrow_mut().clear();
+        if let Some(folder) = p.folder.take() {
+            if let Ok(list) = guard::list_at(folder.held(), 10_000) {
+                for e in list.entries {
+                    let how = guard::OpenIn { access: 0x1_0000 | 0x80, share: 7, disposition: 1, options: 0, attributes: 0 };
+                    if let Ok(f) = guard::open_in(folder.held(), &e.name, how) {
+                        let _ = guard::delete_by_handle(&f, true);
+                    }
+                }
+            }
+            drop(folder);
+        }
+        let how = guard::OpenIn { access: 0x1_0000 | 0x80 | 0x1, share: 7, disposition: 1, options: 0x1, attributes: 0 };
+        if let Ok(f) = guard::open_in(p.base.held(), std::ffi::OsStr::new(&p.name), how) {
+            let _ = guard::delete_by_handle(&f, false);
+        }
+    }
 }
 
 /// Remove the read copies (`own_copy_dir`) that a VibeScamCheck no longer running left behind:
@@ -254,14 +364,45 @@ fn copy_owner(name: &str) -> Option<u32> {
     (digits(pid) && digits(n)).then(|| pid.parse().ok()).flatten()
 }
 
-/// A folder of our own for one copy: `<scratch>\firefox-read\<pid>-<n>` made create-new.
-fn own_copy_dir(scratch: &Path) -> std::io::Result<PathBuf> {
+/// A folder of our own for one copy: `<scratch>\firefox-read\<pid>-<n>` made create-new. The
+/// command line (`readonly::companion`) makes both through the guard's own-folder route: the base
+/// walked from the drive down with no link taken from `scratch` down, made by handle and held, and
+/// `<pid>-<n>` made new by its handle (`open_in` with FILE_CREATE: a name already there, a planted
+/// junction included, is skipped, never followed), then held as an own folder without delete
+/// sharing (`own_folder`, its identity proved to be the one just made) (`Pinned`); the copies then
+/// go into files made new by that folder's handle (`CopyDir::dest`). The window keeps its path
+/// route (`held` false; `read_sites` decides by `readonly::companion`).
+fn own_copy_dir_with(scratch: &Path, held: bool) -> std::io::Result<CopyDir> {
     let base = scratch.join("firefox-read");
+    if held {
+        use crate::cli_guard as guard;
+        let fail = |w: &str| std::io::Error::other(w.to_string());
+        let held = guard::own_folder(scratch, &["firefox-read"], true).map_err(|r| fail(r.word()))?;
+        for n in 0..100 {
+            let name = format!("{}-{n}", std::process::id());
+            // FILE_CREATE of a folder (FILE_DIRECTORY_FILE): the name is ours, new.
+            let claim = guard::OpenIn { access: 0x1 | 0x20 | 0x80, share: 7, disposition: 2, options: 0x1, attributes: 0 };
+            let made = match guard::open_in(held.held(), std::ffi::OsStr::new(&name), claim) {
+                Ok(f) => f,
+                Err(guard::AtError::Exists) => continue,
+                Err(e) => return Err(fail(e.word())),
+            };
+            let id = guard::stat_handle(&made).map_err(|e| fail(e.word()))?.id;
+            // Held from here on without delete sharing; the very folder just made, or nothing.
+            let folder = guard::own_folder(scratch, &["firefox-read", &name], false).map_err(|r| fail(r.word()))?;
+            if folder.held().stat().map_err(|e| fail(e.word()))?.id != id {
+                return Err(fail("changed"));
+            }
+            drop(made);
+            return Ok(CopyDir { path: base.join(&name), held: Some(Pinned { base: held, folder: Some(folder), name, files: Default::default() }) });
+        }
+        return Err(fail("no free folder name"));
+    }
     std::fs::create_dir_all(&base)?;
     for n in 0..100 {
         let d = base.join(format!("{}-{n}", std::process::id()));
         match std::fs::create_dir(&d) {
-            Ok(()) => return Ok(d),
+            Ok(()) => return Ok(CopyDir { path: d, held: None }),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -269,8 +410,30 @@ fn own_copy_dir(scratch: &Path) -> std::io::Result<PathBuf> {
     Err(std::io::Error::other("no free folder name"))
 }
 
+/// The command line's read of its held copy: SQLite opened as the window opens its copy, so a
+/// copied `-wal` is merged and permissions Firefox keeps only there are seen, but NEVER creating a
+/// missing database (read-write, without SQLITE_OPEN_CREATE). This is safe because the copy folder
+/// was made new by handle and is held without delete sharing until it is emptied by handle
+/// (`Pinned`): nothing can be swapped under SQLite, so whatever it writes (its `-shm`, a
+/// checkpoint into the copy) lands beside the copy in that folder, on names we took first
+/// (`read_sites_with`). `release` lets go of our holds on the copies once SQLite has them open
+/// (after the query), so it can finish its WAL at close.
+fn query_held(db: &Path, release: &dyn Fn()) -> Result<Vec<Site>, String> {
+    use rusqlite::OpenFlags;
+    let c = rusqlite::Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| crate::text::clean(&e.to_string()))?;
+    let rows = sites_of(&c);
+    release();
+    drop(c);
+    rows
+}
+
 fn query_sites(db: &Path) -> Result<Vec<Site>, String> {
     let c = rusqlite::Connection::open(db).map_err(|e| crate::text::clean(&e.to_string()))?;
+    sites_of(&c)
+}
+
+/// The notification permissions of an open database.
+fn sites_of(c: &rusqlite::Connection) -> Result<Vec<Site>, String> {
     let mut st = c.prepare("SELECT origin, permission, modificationTime FROM moz_perms WHERE type = ?1").map_err(|e| crate::text::clean(&e.to_string()))?;
     let rows = st
         .query_map([PERM_TYPE], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?)))
