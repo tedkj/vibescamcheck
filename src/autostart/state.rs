@@ -54,6 +54,12 @@ pub struct Store<T> {
     stopped: Arc<AtomicBool>,
     /// How many writes landed (the prefs writer writes once per burst of changes).
     written: Arc<AtomicUsize>,
+    /// A `locked` store's write was refused by a read-only file planted at its lock's name
+    /// (`Blocked::NotOurs`): the changes wait in memory until it is gone (the family's rule, as
+    /// VibeRename's prefs: the window says so once, `take_not_ours`).
+    not_ours: Arc<AtomicBool>,
+    /// `not_ours` was told (once, until a write goes through again).
+    not_ours_told: Arc<AtomicBool>,
 }
 
 impl<T> Clone for Store<T> {
@@ -70,6 +76,8 @@ impl<T> Clone for Store<T> {
             locked: self.locked,
             stopped: self.stopped.clone(),
             written: self.written.clone(),
+            not_ours: self.not_ours.clone(),
+            not_ours_told: self.not_ours_told.clone(),
         }
     }
 }
@@ -142,6 +150,8 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
             locked: false,
             stopped: Default::default(),
             written: Default::default(),
+            not_ours: Default::default(),
+            not_ours_told: Default::default(),
         }
     }
 
@@ -202,6 +212,13 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
     /// `load` found at start, which the window tells by `broken`): the window says so once.
     pub fn take_garbled(&self) -> bool {
         self.garbled_new.swap(false, Ordering::SeqCst)
+    }
+
+    /// Whether a write was refused by a read-only file planted at the lock's name (the changes
+    /// wait in memory) and the window has not said so yet: true once, until a write goes through
+    /// again.
+    pub fn take_not_ours(&self) -> bool {
+        self.not_ours.load(Ordering::SeqCst) && !self.not_ours_told.swap(true, Ordering::SeqCst)
     }
 
     /// One change of this window's: kept until it is in the file, and written now (`flush`). Call
@@ -331,7 +348,19 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
         }
         // Held until this returns: the read below, the changes and the write are one step for
         // every other writer of the file.
-        let _held = if self.locked { crate::store_lock::for_window_within(&self.path, wait)? } else { None };
+        let _held = if self.locked {
+            match crate::store_lock::for_window_within(&self.path, wait) {
+                Ok(h) => h,
+                Err(b) => {
+                    if b == crate::store_lock::Blocked::NotOurs {
+                        self.not_ours.store(true, Ordering::SeqCst);
+                    }
+                    return Err(b);
+                }
+            }
+        } else {
+            None
+        };
         let base = match std::fs::read(&self.path) {
             Ok(b) => match serde_json::from_slice::<T>(&b) {
                 Ok(v) => Some(v),
@@ -360,6 +389,8 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
         if ok {
             lock(&self.changes).drain(..n);
             *lock(&self.own) = v;
+            self.not_ours.store(false, Ordering::SeqCst);
+            self.not_ours_told.store(false, Ordering::SeqCst);
             // Kept aside and replaced: now it is true to say so (unless it is the one told at start).
             if self.aside.swap(false, Ordering::SeqCst) && !self.noted.load(Ordering::SeqCst) {
                 self.garbled_new.store(true, Ordering::SeqCst);

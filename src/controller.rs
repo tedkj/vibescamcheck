@@ -502,6 +502,10 @@ pub const JOURNAL_BUSY: &str = "the journal was busy; try again";
 /// there) sits at the journal's lock name: never touched, and nothing is changed until it goes.
 pub const JOURNAL_NOT_OURS: &str = "journal.json.lock is not VibeScamCheck's; remove it";
 
+/// What the window says, once, when a read-only file someone put at kept.json's lock name keeps
+/// Keep from being saved (the change waits in memory until it is gone; VibeRename's sentence).
+pub const KEPT_NOT_OURS: &str = "kept.json.lock is not VibeScamCheck's; remove it, or what you keep on this PC is not saved";
+
 /// The words of a change not made because its record could not go to disk first.
 fn blocked_words(b: crate::store_lock::Blocked) -> &'static str {
     match b {
@@ -701,8 +705,10 @@ impl Ctx {
     /// the whole batch (`Ctx::bound`) wait one step in all (a `sys::Step` entered for each): N
     /// startup files not read in time cost at most 25 s per kind of read before the first
     /// prompt, never N limits; those not bound in it are refused (`switch::LATE_BIND`), nothing
-    /// written or journaled. What the helper did not answer is settled in one step.
-    fn run(&self, direct: Vec<Item>, admin: Vec<(Job, Vec<Item>)>, epoch: u64, hwnd: isize) -> Msg {
+    /// written or journaled. What the helper did not answer is settled in one step. `busy`: the
+    /// journal's answer to earlier work of the same batch (`undo_batch`'s clean-ups): once busy,
+    /// nothing here waits for it again.
+    fn run(&self, direct: Vec<Item>, admin: Vec<(Job, Vec<Item>)>, epoch: u64, hwnd: isize, busy: Option<crate::store_lock::Blocked>) -> Msg {
         let mut done = Vec::new();
         let mut errors = Vec::new();
         let mut notes = Vec::new();
@@ -712,7 +718,7 @@ impl Ctx {
         // The journal's record could not go first once (F17: its lock busy or stuck, or a file not
         // VibeScamCheck's at its name): the rest of the batch is not tried either (no second wait,
         // no prompt for a request that would not be sent).
-        let busy: std::cell::Cell<Option<crate::store_lock::Blocked>> = std::cell::Cell::new(None);
+        let busy: std::cell::Cell<Option<crate::store_lock::Blocked>> = std::cell::Cell::new(busy);
         let late = crate::autostart::sys::Step::new(crate::autostart::sys::STEP_WAIT);
         let bound = |it: Item| late.run(|| Ctx::bound(&*self.m, it));
         for it in direct {
@@ -886,6 +892,9 @@ impl Ctx {
     /// Bin; each file is read again first (gone or changed: refused). One journal record each.
     fn recycle(&self, key: String, name: String, files: Vec<crate::findings::Bin>, hwnd: isize) -> Msg {
         let mut done = Vec::new();
+        // The journal's record could not go first once (busy, or a lock not ours): the rest are
+        // refused in the same words without a wait each, as in `run`.
+        let mut busy: Option<crate::store_lock::Blocked> = None;
         for crate::findings::Bin { path, procs, key: was, size, created } in files {
             let shown = path.file_name().map(|n| text::clean(&n.to_string_lossy())).unwrap_or_else(|| name.clone());
             let it = Item { key: key.clone(), name: shown, change: Change::Recycle { path: path.clone(), ended: procs.iter().map(|p| p.0).collect() }, undo_of: None, read: None };
@@ -913,7 +922,8 @@ impl Ctx {
             }
             let mut rec = self.record(&it, Status::Pending);
             // Its record on disk first, or nothing is ended or moved (F17).
-            if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+            if let Some(b) = busy.or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
+                busy = Some(b);
                 done.push(Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) });
                 continue;
             }
@@ -982,10 +992,12 @@ impl Ctx {
             dn.hashes = hashes.clone();
             dn.pc_name = pc_name.clone();
         }
-        // Its record on disk first, or nothing is changed and the backup just made goes (F17).
+        // Its record on disk first, or nothing is changed and the backup just made goes (F17). A
+        // backup that cannot be deleted then has no record to name it: said as a warning (the
+        // only place its path is shown), with where it is.
         if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
-            cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest));
-            return fail(item, blocked_words(b).into());
+            let warn = if cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest)) == 1 { Vec::new() } else { vec![format!("{}: its backup could not be deleted, and the Journal has no record of it: it is in {}. Delete that folder by hand.", item.name, text::clean(&dest.to_string_lossy()))] };
+            return Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn, declined: false };
         }
         let r = cleaner::apply(&plan, now, &id6(&rec.id));
         // SEC-ScamCheck-1: the backup (the customer's whole Preferences or Firefox files: the
@@ -1033,8 +1045,10 @@ impl Ctx {
         }
     }
 
-    /// Undo a clean-up: the browser closed, then the inverse edit.
-    fn clean_undo(&self, of: Record) -> Msg {
+    /// Undo a clean-up: the browser closed, then the inverse edit. `busy`: the batch's journal
+    /// answer so far (`undo_batch`): once its record could not go first, the next clean-ups are
+    /// refused in the same words without a wait each, as in `run`.
+    fn clean_undo(&self, of: Record, busy: &std::cell::Cell<Option<crate::store_lock::Blocked>>) -> Msg {
         let Change::Clean(dn) = &of.change else { return Msg::Told("not a clean-up".into(), ToastKind::Error) };
         let mut item = Item { key: of.key.clone(), name: of.name.clone(), change: Change::CleanUndo { left: Vec::new(), restored: 0 }, undo_of: Some(of.id.clone()), read: None };
         match Ctx::browser_state(&*self.m, dn.browser, &dn.dir) {
@@ -1045,7 +1059,8 @@ impl Ctx {
         }
         let mut rec = self.record(&item, Status::Pending);
         // Its record on disk first, or nothing is undone (F17).
-        if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
+        if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
+            busy.set(Some(b));
             return Msg::Told(format!("Not undone: {}.", blocked_words(b)), ToastKind::Error);
         }
         let mut notes = Vec::new();
@@ -1084,11 +1099,13 @@ impl Ctx {
             Msg::Told(t, _) => warn.push(t),
             _ => {}
         };
+        // One busy answer for the whole batch: the clean-ups and the rest after them.
+        let busy = std::cell::Cell::new(None);
         for r in cleans {
-            take(self.clean_undo(r));
+            take(self.clean_undo(r, &busy));
         }
         if !direct.is_empty() || !admin.is_empty() {
-            take(self.run(direct, admin, epoch, hwnd));
+            take(self.run(direct, admin, epoch, hwnd, busy.get()));
         }
         Msg::Changed { done, errors, notes, warn, declined }
     }
@@ -1409,6 +1426,11 @@ impl App {
             }
             return;
         }
+        self.worker(work);
+    }
+
+    /// `work` on a worker thread, its answer handled on the window's thread (`drain`).
+    fn worker(&self, work: impl FnOnce() -> Msg + Send + 'static) {
         let inbox = self.inbox.clone();
         let _ = std::thread::Builder::new().name("worker".into()).stack_size(2 * 1024 * 1024).spawn(move || {
             let m = work();
@@ -2501,11 +2523,15 @@ impl App {
         let (g, k, print) = (guid, f.key.clone(), f.print.clone());
         let work = move || {
             store.change(Arc::new(move |x: &mut Kept| if kept { x.unkeep(&g, &k) } else { x.keep(&g, &k, print.clone()) }));
+            // A read-only file planted at kept.json's lock name: the change waits in memory and
+            // the window says so once (the family's rule; empty: nothing to say).
+            Msg::Told(if store.take_not_ours() { KEPT_NOT_OURS.to_string() } else { String::new() }, ToastKind::Error)
         };
         if self.svc.manual {
-            work();
+            let m = work();
+            self.handle(m);
         } else {
-            std::thread::spawn(work);
+            self.worker(work);
         }
         self.toast(&if kept { format!("{} is no longer kept: it is judged again.", f.what) } else { format!("{} is kept on this PC: it moves to Kept and the sheet lists it as kept on purpose.", f.what) }, ToastKind::Ok, None);
         self.rebuild();

@@ -189,8 +189,87 @@ fn tasks_key(b: &Built) -> &'static str {
 
 const CSS: &str = "*{box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;font-size:11pt;line-height:1.45;color:#111;background:#fff;margin:0 auto;max-width:190mm;padding:12mm 10mm}h1{font-size:20pt;margin:0 0 2mm}h2{font-size:14pt;margin:8mm 0 2mm;border-bottom:1.5pt solid #111;padding-bottom:1mm}h3{font-size:11.5pt;margin:5mm 0 1mm}.meta{margin:0;padding:0;list-style:none;color:#333}.meta li{display:inline-block;margin-right:6mm}ul{margin:1mm 0 2mm 5mm;padding:0}li{margin:0.6mm 0}.todo li{margin:1.2mm 0;font-weight:600}.f{border:0.75pt solid #555;padding:2mm 3mm;margin:2mm 0;break-inside:avoid}.f.imp{border:2pt solid #000}.f.info,.f.kept{border-style:dashed}.badge{display:inline-block;font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;border:0.75pt solid #111;padding:0 1.5mm;margin-right:2mm}.f.imp .badge{background:#111;color:#fff}.what{font-weight:700}table{border-collapse:collapse;width:100%;margin-top:1mm;font-size:9.5pt}td{vertical-align:top;padding:0.4mm 2mm 0.4mm 0}td.k{width:34mm;color:#444}td.v{font-family:Consolas,'Cascadia Mono',monospace;word-break:break-all}.why{margin:1mm 0;color:#222}.small{font-size:9pt;color:#444}footer{margin-top:8mm;font-size:8.5pt;color:#555;border-top:0.5pt solid #999;padding-top:2mm}@page{size:A4;margin:12mm}@media print{body{padding:0;max-width:none}h2{break-after:avoid}}";
 
-/// The whole page.
+/// How a finding's facts and signer go onto a page or the report.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Facts {
+    /// The window's findings, as it shows them: what leaves the window is masked here
+    /// (`out_fact`, `out_signed`).
+    Window,
+    /// Findings their maker already masked for handing on (VibeScamCheck-cli.exe's, built from its
+    /// masked look; with `--private` by its own rule): put on as they are.
+    Masked,
+}
+
+/// The findings' facts that are command lines, which the window holds in their cleaned form.
+const COMMAND_FACTS: [&str; 3] = ["Command", "Expanded", "Uninstall command"];
+
+/// A fact as it may leave the window (the sheet, Copy report): a command line as its shape
+/// (`text::command_shape`); a service's line ("name (key): start, state · image path") with its
+/// image path, a command line (ScreenConnect's holds its key), as its shape; any other fact as it
+/// is, unless the family masker's secret-only reading finds a secret in it (a URL's password, a
+/// token in a query), then as that reading shows it (`out_plain`).
+fn out_fact(how: Facts, k: &str, v: &str) -> String {
+    if how == Facts::Masked {
+        return v.to_string();
+    }
+    if COMMAND_FACTS.contains(&k) {
+        return crate::text::command_shape(v);
+    }
+    if k == "Service"
+        && let Some((head, image)) = v.split_once(" · ")
+    {
+        return format!("{} · {}", out_plain(head), crate::text::command_shape(image));
+    }
+    out_plain(v)
+}
+
+/// The signer line as it may leave the window: what a Windows program is handed (the part after
+/// `· runs ` up to ` through `, made by `findings::through_words`) as the masker shows an
+/// argument (its shape), the rest as `out_plain`.
+fn out_signed(how: Facts, s: &str) -> String {
+    if how == Facts::Masked {
+        return s.to_string();
+    }
+    if let Some(at) = s.find(" · runs ") {
+        let rest = &s[at + " · runs ".len()..];
+        // Cut before " through " (`clean` keeps 400 characters): the argument's last token hidden.
+        let (arg, tail, cut) = match rest.rfind(" through ") {
+            Some(t) => (&rest[..t], &rest[t..], false),
+            None => (rest, "", true),
+        };
+        let shown = crate::cli_mask::mask(&format!("x {arg}"), cut).line;
+        let shown = shown.strip_prefix("x ").unwrap_or(crate::cli_mask::MASK);
+        return format!("{} · runs {}{tail}", out_plain(&s[..at]), crate::text::clean(shown));
+    }
+    out_plain(s)
+}
+
+/// A fact that is no command line: as it is when the masker's secret-only reading hides nothing in
+/// it, else as that reading shows it (a text `clean` cut has its last token hidden).
+fn out_plain(v: &str) -> String {
+    let m = crate::cli_mask::mask_secrets(v, crate::text::cut_by_clean(v));
+    if m.masked == 0 { v.to_string() } else { crate::text::clean(&m.line) }
+}
+
+/// Whether this page or report leaves out a part of some finding's text (`out_fact`,
+/// `out_signed` changed it): then one line says what `•••` stands for.
+fn left_out(i: &Input, how: Facts) -> bool {
+    how == Facts::Window && i.built.findings.iter().any(|x| (!x.signed.is_empty() && out_signed(how, &x.signed) != x.signed) || x.facts.iter().any(|(k, v)| out_fact(how, k, v) != *v))
+}
+
+/// The whole page, from the window's findings: command lines as their shape, any other secret
+/// hidden (`out_fact`).
 pub fn build(i: &Input) -> String {
+    page(i, Facts::Window)
+}
+
+/// The whole page from findings already masked by their maker (VibeScamCheck-cli.exe's): their
+/// facts as they are.
+pub fn build_masked(i: &Input) -> String {
+    page(i, Facts::Masked)
+}
+
+fn page(i: &Input, how: Facts) -> String {
     let mut h = String::with_capacity(32 * 1024);
     let title = format!("{} · {} · {}", t("title"), crate::text::clean_max(i.pc_name, 60), day(i.when));
     h.push_str(&format!("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>{}</title><style>{CSS}</style></head><body>\n", html(&title)));
@@ -294,6 +373,9 @@ pub fn build(i: &Input) -> String {
 
     // ---- for the technician ----
     h.push_str(&format!("<h2>{}</h2>\n", html_raw(t("tech_head"))));
+    if left_out(i, how) {
+        h.push_str(&format!("<p class=\"small\">{}</p>\n", html_raw(t("masked_note"))));
+    }
     let mut last: Option<(Group, String)> = None;
     for x in &i.built.findings {
         let g = (x.group, x.sub.clone());
@@ -309,11 +391,12 @@ pub fn build(i: &Input) -> String {
         let when = x.when.as_ref().map(|w| format!("{} ({})", day((i.local)(w.at)), w.source)).unwrap_or_else(|| t("unknown").to_string());
         h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html_raw(t("when")), html(&when)));
         if !x.signed.is_empty() {
-            h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html_raw(t("signed")), html(&crate::text::redact(&x.signed))));
+            h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html_raw(t("signed")), html(&out_signed(how, &x.signed))));
         }
-        // Command lines and paths leave the window with their secrets masked (SEC-ScamCheck-3).
+        // Command lines leave the window as their shape, other facts with any secret hidden
+        // (SEC-ScamCheck-3, `out_fact`).
         for (k, v) in &x.facts {
-            h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html(k), html(&crate::text::redact(v))));
+            h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html(k), html(&out_fact(how, k, v))));
         }
         h.push_str("</table>");
         if !x.why.is_empty() {
@@ -348,12 +431,25 @@ pub fn build(i: &Input) -> String {
     h
 }
 
-/// "Copy report": the technician section as plain English text.
+/// "Copy report": the technician section as plain English text, from the window's findings
+/// (masked as `build` masks them).
 pub fn tech_text(i: &Input) -> String {
+    report(i, Facts::Window)
+}
+
+/// `tech_text` from findings already masked by their maker (VibeScamCheck-cli.exe's).
+pub fn tech_text_masked(i: &Input) -> String {
+    report(i, Facts::Masked)
+}
+
+fn report(i: &Input, how: Facts) -> String {
     let mut s = String::new();
     s.push_str(&format!("VibeScamCheck {} · {} · {}\n", i.version, crate::text::clean(i.pc_name), time(i.when)));
     s.push_str(&format!("Looking back {} day{} · signed-in user {}\n", i.days, if i.days == 1 { "" } else { "s" }, crate::text::clean(i.user)));
     s.push_str(&format!("{}\n", crate::findings::summary(i.built)));
+    if left_out(i, how) {
+        s.push_str(&format!("{}\n", t("masked_note")));
+    }
     let mut last: Option<Group> = None;
     for x in &i.built.findings {
         if last != Some(x.group) {
@@ -363,10 +459,10 @@ pub fn tech_text(i: &Input) -> String {
         s.push_str(&format!("\n[{}] {}{}\n", sev_label(x), crate::text::clean(&x.what), if x.sub.is_empty() { String::new() } else { format!(" · {}", x.sub) }));
         s.push_str(&format!("  When: {}\n", x.when.as_ref().map(|w| format!("{} ({})", day((i.local)(w.at)), w.source)).unwrap_or_else(|| "unknown".into())));
         if !x.signed.is_empty() {
-            s.push_str(&format!("  Signed: {}\n", crate::text::redact(&x.signed)));
+            s.push_str(&format!("  Signed: {}\n", out_signed(how, &x.signed)));
         }
         for (k, v) in &x.facts {
-            s.push_str(&format!("  {k}: {}\n", crate::text::redact(&crate::text::clean_max(v, 2000))));
+            s.push_str(&format!("  {k}: {}\n", out_fact(how, k, &crate::text::clean_max(v, 2000))));
         }
         if !x.why.is_empty() {
             s.push_str(&format!("  Why: {}\n", x.why));

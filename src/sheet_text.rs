@@ -109,6 +109,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("did_recycle", "Moved “{0}” to the Recycle Bin."),
     // ---- for the technician ----
     ("tech_head", "Details for the technician"),
+    ("masked_note", "••• stands for a part of a command line left out here; the window shows it."),
     ("sev_important", "Important"),
     ("sev_look", "Look at this"),
     ("sev_info", "Information"),

@@ -2593,7 +2593,9 @@ fn sheet_page(j: &Judged, svc: &Services, m: &dyn Machine, files: &WindowFiles, 
         version: crate::VERSION,
         local: &local,
     };
-    let page = j.mk.text(&if report { crate::sheet::tech_text(&input) } else { crate::sheet::build(&input) });
+    // The findings are masked already (the JSON's own text): the window's masking for what leaves
+    // it is not done twice (it would make a --private line its shape after all).
+    let page = j.mk.text(&if report { crate::sheet::tech_text_masked(&input) } else { crate::sheet::build_masked(&input) });
     if files.saved {
         return page;
     }
