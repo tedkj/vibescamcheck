@@ -1061,7 +1061,8 @@ impl Ctx {
         // Its record on disk first, or nothing is undone (F17).
         if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
             busy.set(Some(b));
-            return Msg::Told(format!("Not undone: {}.", blocked_words(b)), ToastKind::Error);
+            // Named, so several clean-ups refused in one batch are told apart.
+            return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), blocked_words(b)), ToastKind::Error);
         }
         let mut notes = Vec::new();
         match cleaner::undo(dn, &id6(&rec.id)) {
@@ -1600,6 +1601,11 @@ impl App {
                 }));
                 kept.change(Arc::new(move |x: &mut Kept| x.forget(&b)));
                 journal.change(Arc::new(move |x: &mut Journal| x.forget_pcs(&c)));
+            }
+            // The kept changes of this start (`started`, `forget`) refused by a lock file that is
+            // not VibeScamCheck's: said once now, as a Keep click says it later.
+            if kept.take_not_ours() {
+                told.push((KEPT_NOT_OURS.to_string(), ToastKind::Error));
             }
             let writable = portable.map(|(dir, _)| writable(&dir));
             let user = m.account().name;
