@@ -96,7 +96,7 @@ is not started.
 
 A scan usually takes 10 to 60 seconds; signature checks of files other programs hold can make it
 up to about 7 minutes, so `start scan` is there for a caller with a timeout. Without `--private`
-it withholds the profile folder's name in paths (`C:\Users\•••\...`, in any spelling), browser
+it withholds the profile folder's name in paths (`X:\Users\•••\...`, in any spelling), browser
 profiles' names (a Chromium profile named by its folder, a Firefox profile by its folder's salt,
 the folder shown as `<salt>.•••`) and e-mails, this account's name and every profile folder's name
 as whole words in any other text (a task or a Run value named after the account), the names of
