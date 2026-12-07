@@ -9,7 +9,7 @@ edition = "2024"
 # The scanner shared with VibeBoot needs Rust 1.88 (let-chains, `as_chunks`, `is_multiple_of`):
 # an older cargo refuses to build instead of failing halfway (clippy's `incompatible_msrv` checks
 # nothing newer is used).
-rust-version = "1.88"
+rust-version = "1.95"
 
 [lib]
 name = "vibescamcheck"
@@ -49,7 +49,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 # Firefox's permissions.sqlite: read from a copy, changed in one transaction (the spec's only
 # safe way to change it). Bundled SQLite, no DLL beside the exe.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Task Scheduler XML (`get_Xml`), reader only: the logon and boot triggers and the actions
 # (the autostart scanner, shared with VibeBoot).
 quick-xml = { version = "0.41", default-features = false }
