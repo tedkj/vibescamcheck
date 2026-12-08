@@ -32,7 +32,8 @@ the place again right before it acts.
   go through a short-lived helper, one Windows prompt per kind of change (several services
   switched off together share one). The app itself never runs
   elevated. The helper is this same program, started again with administrator rights. The
-  Windows prompt shows its publisher. Check it before you agree.
+  Windows prompt shows its publisher. Check it before you agree. It also works when a standard
+  user types an administrator's name and password (or PIN) at that prompt.
 - The helper keeps a record of each change it makes in `HKLM\SOFTWARE\VibeScamCheck`, where only
   administrators can write, so an Undo with administrator rights can trust it.
 - Its settings live in `%APPDATA%\com.tedkj.vibescamcheck`, its journal and backups in
