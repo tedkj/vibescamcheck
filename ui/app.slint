@@ -254,8 +254,7 @@ export component AppWindow inherits Window {
                             text: "Apply";
                             icon: AppIcons.shield;
                             kind: ButtonKind.primary;
-                            // The session note was About's: the helper reports to this user only.
-                            tooltip: "One Windows prompt for administrator rights per kind of change. Run VibeScamCheck in an administrator's own session: another account's password at the prompt won't work.";
+                            tooltip: "One Windows prompt for administrator rights per kind of change.";
                             enabled: !root.admin-busy;
                             inert: root.dialog-open;
                             clicked => { root.apply(); }

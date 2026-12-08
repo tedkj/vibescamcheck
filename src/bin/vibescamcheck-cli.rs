@@ -1,6 +1,7 @@
 // VibeScamCheck-cli.exe: VibeScamCheck's command line for scripts and AI agents (src/cli.rs). A
 // console program beside the window's exe, so every shell waits for it and reads its stdout; it
-// never makes a window, and it only reads (every change stays in the window).
+// never makes a window. It scans, and it makes only the window's own changes, planned first
+// (`plan`, `apply`, `undo`: src/cli/write.rs).
 
 fn main() {
     // DLL hardening, first of all, as in the window's exe (VibeLink LINK-1): every DLL loaded from

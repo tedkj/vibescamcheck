@@ -30,6 +30,11 @@ the place again right before it acts.
 - Its settings live in `%APPDATA%\com.tedkj.vibescamcheck`, its journal and backups in
   `%LOCALAPPDATA%\com.tedkj.vibescamcheck`. On a USB stick (or with a file named `portable` beside
   the exe) it keeps everything in a `VibeScamCheck-data` folder next to itself instead.
+- Two more files sit beside the journal. `seen.json` remembers each startup entry it has seen, with
+  when it was first and last seen, so the next look can say what is new. `kept.json` holds the
+  findings you marked "Keep on this PC", with their files as they were (path, identity, size and
+  signer), so they stop being flagged until something about them changes. Both are kept per PC,
+  by the PC's machine ID, for at most the last 100 PCs (one stick can serve many).
 
 ## What it connects to
 
@@ -177,7 +182,7 @@ Kenneth Johansen" (right-click › Properties › Digital Signatures). Compare t
 with the one in `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\VibeScamCheck_0.1.0-preview_x64-setup.exe
+Get-FileHash .\VibeScamCheck_<version>_x64-setup.exe
 ```
 
 ## Building from source

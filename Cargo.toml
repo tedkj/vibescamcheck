@@ -6,9 +6,9 @@ authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"
 repository = "https://github.com/tedkj/vibescamcheck"
 edition = "2024"
-# The scanner shared with VibeBoot needs Rust 1.88 (let-chains, `as_chunks`, `is_multiple_of`):
-# an older cargo refuses to build instead of failing halfway (clippy's `incompatible_msrv` checks
-# nothing newer is used).
+# Rust 1.95 at least, the version Slint needs (the scanner shared with VibeBoot alone needs 1.88:
+# let-chains, `as_chunks`, `is_multiple_of`): an older cargo refuses to build instead of failing
+# halfway (clippy's `incompatible_msrv` checks nothing newer is used).
 rust-version = "1.95"
 
 [lib]
@@ -22,7 +22,8 @@ name = "vibescamcheck"
 path = "src/main.rs"
 
 # VibeScamCheck-cli.exe, the command line for scripts and AI agents: a console program beside the
-# window's exe, that only reads (src/cli.rs). tests/pe.rs checks it is the one other bin.
+# window's exe that scans and makes the window's own changes through plan, apply and undo
+# (src/cli.rs). tests/pe.rs checks it is the one other bin.
 [[bin]]
 name = "vibescamcheck-cli"
 path = "src/bin/vibescamcheck-cli.rs"
@@ -52,7 +53,7 @@ serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Task Scheduler XML (`get_Xml`), reader only: the logon and boot triggers and the actions
 # (the autostart scanner, shared with VibeBoot).
-quick-xml = { version = "0.41", default-features = false }
+quick-xml = { version = "0.42", default-features = false }
 # About's install check: the release list's minisign signature (VibeFTP's updater uses the same
 # crate and key). No dependencies of its own.
 minisign-verify = "0.3"

@@ -15,7 +15,8 @@
 //!
 //! The app creates the pipe first: `\\.\pipe\vibescamcheck-<128-bit random, lower-case hex>`,
 //! duplex, overlapped, first instance only, byte mode, remote clients rejected, one instance, a
-//! DACL with the current user's SID only. Then it relaunches its own exe from its final path
+//! DACL with the current user's SID and elevated Administrators (an administrator's password
+//! typed at the prompt runs the helper as that administrator). Then it relaunches its own exe from its final path
 //! (`GetFinalPathNameByHandleW`, VibeLink R-LINK-1) with `ShellExecuteExW` verb `runas`, the window
 //! as owner: `VibeScamCheck.exe --helper <job> <pipe>`. One UAC prompt per job; declining changes
 //! nothing. Both ends check each other: the client must be the PID ShellExecuteEx returned,
@@ -987,6 +988,7 @@ pub mod sys {
         let mut n = buf.len() as u32;
         // SAFETY: a buffer and its length in units.
         let ok = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) } != 0;
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(h) };
         ok.then(|| buf[..n as usize].to_vec())
     }
@@ -1009,6 +1011,7 @@ pub mod sys {
                 (GetFileInformationByHandle(h, &mut bh) != 0).then(|| fallback_id(bh.dwVolumeSerialNumber, bh.nFileIndexHigh, bh.nFileIndexLow))
             }
         };
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(h) };
         id
     }
@@ -1042,6 +1045,7 @@ pub mod sys {
         let mut buf = vec![0u16; 32_768];
         // SAFETY: a buffer and its length in units.
         let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) } as usize;
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(h) };
         (n > 0 && n < buf.len()).then(|| buf[..n].to_vec())
     }
@@ -1072,44 +1076,66 @@ pub mod sys {
         }
         let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
         let mut n = 0u32;
+        // SAFETY: our token handle, an out struct and its size.
         let ok = unsafe { GetTokenInformation(tok, TokenElevation, (&mut e as *mut TOKEN_ELEVATION).cast(), size_of::<TOKEN_ELEVATION>() as u32, &mut n) } != 0;
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(tok) };
         ok && e.TokenIsElevated != 0
     }
 
-    /// A security descriptor whose DACL allows only the current user (read and write).
-    struct UserOnly {
+    /// A security descriptor whose DACL allows the current user and elevated Administrators (read
+    /// and write). The Administrators entry matches only an elevated token: when a standard user
+    /// types an administrator's password at the Windows prompt, the helper runs as that
+    /// administrator and must still reach the pipe. Who may open the pipe is not the gate: the app
+    /// takes as its client only the process it launched, running this very exe (`serve`).
+    struct UserAndAdmins {
         _token_user: Vec<u64>,
+        _admins: Vec<u64>,
         _acl: Vec<u64>,
         sd: Box<SECURITY_DESCRIPTOR>,
     }
 
-    fn user_only() -> Option<UserOnly> {
+    fn user_and_admins() -> Option<UserAndAdmins> {
         let mut tok: HANDLE = std::ptr::null_mut();
         // SAFETY: the current process's token, query only; closed below.
         if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) } == 0 {
             return None;
         }
         let mut need = 0u32;
+        // SAFETY: our token handle; a size query with no buffer.
         unsafe { GetTokenInformation(tok, TokenUser, std::ptr::null_mut(), 0, &mut need) };
         let mut tu = vec![0u64; (need as usize).div_ceil(8).max(8)];
+        // SAFETY: our token handle, a buffer and its size in bytes.
         let ok = unsafe { GetTokenInformation(tok, TokenUser, tu.as_mut_ptr().cast(), (tu.len() * 8) as u32, &mut need) } != 0;
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(tok) };
         if !ok {
             return None;
         }
         // SAFETY: the buffer holds a TOKEN_USER written by the call above.
         let sid = unsafe { (*(tu.as_ptr() as *const TOKEN_USER)).User.Sid };
+        // SAFETY: `sid` points into `tu`, a TOKEN_USER the call above filled.
         let sid_len = unsafe { GetLengthSid(sid) } as usize;
-        let acl_len = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() + sid_len;
+        let mut admins = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+        let mut admins_len = SECURITY_MAX_SID_SIZE;
+        // SAFETY: a buffer of SECURITY_MAX_SID_SIZE bytes for the well-known SID, its size given.
+        if unsafe { CreateWellKnownSid(WinBuiltinAdministratorsSid, std::ptr::null_mut(), admins.as_mut_ptr().cast(), &mut admins_len) } == 0 {
+            return None;
+        }
+        let acl_len = size_of::<ACL>() + 2 * size_of::<ACCESS_ALLOWED_ACE>() + sid_len + admins_len as usize;
         let mut acl = vec![0u64; acl_len.div_ceil(8)];
         let pacl = acl.as_mut_ptr() as *mut ACL;
-        // SAFETY: an ACL buffer of `acl_len` bytes; one ACE for the user's SID.
+        // SAFETY: an ACL buffer of `acl_len` bytes, room for two ACEs: the user's SID and
+        // Administrators', both valid SIDs in buffers that outlive the call.
         unsafe {
-            if InitializeAcl(pacl, acl_len as u32, ACL_REVISION) == 0 || AddAccessAllowedAce(pacl, ACL_REVISION, GENERIC_READ | GENERIC_WRITE, sid) == 0 {
+            if InitializeAcl(pacl, acl_len as u32, ACL_REVISION) == 0
+                || AddAccessAllowedAce(pacl, ACL_REVISION, GENERIC_READ | GENERIC_WRITE, sid) == 0
+                || AddAccessAllowedAce(pacl, ACL_REVISION, GENERIC_READ | GENERIC_WRITE, admins.as_mut_ptr().cast()) == 0
+            {
                 return None;
             }
         }
+        // SAFETY: all-zero is a valid SECURITY_DESCRIPTOR until InitializeSecurityDescriptor fills it.
         let mut sd: Box<SECURITY_DESCRIPTOR> = Box::new(unsafe { std::mem::zeroed() });
         let psd = (&mut *sd as *mut SECURITY_DESCRIPTOR).cast();
         // SAFETY: a descriptor in our memory, the DACL above (both outlive the pipe's creation).
@@ -1118,10 +1144,11 @@ pub mod sys {
                 return None;
             }
         }
-        Some(UserOnly { _token_user: tu, _acl: acl, sd })
+        Some(UserAndAdmins { _token_user: tu, _admins: admins, _acl: acl, sd })
     }
 
-    /// The app's end of the pipe: one instance, overlapped, user-only, no remote clients.
+    /// The app's end of the pipe: one instance, overlapped, the user and elevated Administrators
+    /// only, no remote clients.
     pub struct Server {
         pub h: HANDLE,
         pub name: String,
@@ -1140,7 +1167,7 @@ pub mod sys {
     pub fn create() -> Result<Server, String> {
         let r = random16().ok_or("no random numbers from the system")?;
         let name = pipe_name(&r);
-        let sec = user_only().ok_or("the pipe's access rules could not be made")?;
+        let sec = user_and_admins().ok_or("the pipe's access rules could not be made")?;
         let sa = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: (&*sec.sd as *const SECURITY_DESCRIPTOR) as *mut _, bInheritHandle: 0 };
         let w = crate::host::wide(&name);
         // SAFETY: a NUL-terminated name and attributes that live through the call.
@@ -1180,12 +1207,14 @@ pub mod sys {
             if unsafe { GetOverlappedResultEx(h, ov, &mut n, 100, 0) } != 0 {
                 return End::Done(n);
             }
+            // SAFETY: no arguments: this thread's last error.
             let e = unsafe { GetLastError() };
             if e != WAIT_TIMEOUT && e != WAIT_IO_COMPLETION && e != ERROR_IO_INCOMPLETE {
                 return End::Error(e);
             }
             let why = if Instant::now() >= deadline {
                 Some(End::Deadline)
+            // SAFETY: a process handle the caller holds, checked non-null; a wait of no time.
             } else if !process.is_null() && unsafe { WaitForSingleObject(process, 0) } == WAIT_OBJECT_0 {
                 Some(End::ProcessGone)
             } else {
@@ -1206,6 +1235,7 @@ pub mod sys {
     pub struct Event(pub HANDLE);
     impl Drop for Event {
         fn drop(&mut self) {
+            // SAFETY: the handle this owns, closed once, on drop.
             unsafe { CloseHandle(self.0) };
         }
     }
@@ -1256,6 +1286,7 @@ pub mod sys {
     impl Drop for Proc {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: the handle this owns, closed once, on drop.
                 unsafe { CloseHandle(self.0) };
             }
         }
@@ -1271,6 +1302,7 @@ pub mod sys {
             Err(1223) => return Err(ElevError::Declined),
             Err(e) => return Err(ElevError::NotStarted(format!("the helper did not start ({})", std::io::Error::from_raw_os_error(e as i32)))),
         };
+        // SAFETY: the helper's process handle, held by `process`.
         let pid = unsafe { GetProcessId(process.0) };
         serve(&server, process.0, pid, started + CONNECT_WAIT, job, epoch, items.len(), &request, connected)
     }
@@ -1284,6 +1316,7 @@ pub mod sys {
         let mut ov = overlapped(&ev);
         // SAFETY: an overlapped connect on our pipe.
         let r = unsafe { ConnectNamedPipe(server.h, &mut ov) };
+        // SAFETY: no arguments: this thread's last error.
         let err = unsafe { GetLastError() };
         if r == 0 && err != ERROR_PIPE_CONNECTED {
             if err != ERROR_IO_PENDING {
@@ -1297,9 +1330,11 @@ pub mod sys {
                     // SAFETY: the helper's process handle, still held.
                     let known = unsafe { GetExitCodeProcess(process, &mut code) } != 0;
                     return Err(ElevError::NotStarted(if known && code == 5 {
-                        // The pipe admits this user only: an administrator's account typed into the
-                        // prompt (over-the-shoulder) cannot reach it.
-                        "the helper could not reach VibeScamCheck (administrator rights from another account do not work: run VibeScamCheck in an administrator's own session)".into()
+                        // The helper found no pipe it could open, or found something other than
+                        // this app at the other end. The pipe admits an elevated administrator
+                        // too, so another account's password at the prompt should get through;
+                        // if it still does not, signing in as that administrator does.
+                        "the helper started but could not connect back to VibeScamCheck, so nothing was changed (if Windows asked for another account's password, run VibeScamCheck while signed in as that administrator)".into()
                     } else {
                         "the helper ended before it connected".into()
                     }));
@@ -1309,6 +1344,7 @@ pub mod sys {
         }
         // Who connected: the process we started, running this exe.
         let mut client = 0u32;
+        // SAFETY: our pipe handle and an out value.
         let ok = unsafe { GetNamedPipeClientProcessId(server.h, &mut client) } != 0;
         let same = match (own_exe(), image_of(client)) {
             (Some(a), Some(b)) => same_file(&a, &b),
@@ -1336,6 +1372,7 @@ pub mod sys {
             let mut ov = overlapped(&ev);
             // SAFETY: an overlapped write of `request`, waited for below before it is dropped.
             let r = unsafe { WriteFile(server.h, request.as_ptr(), request.len() as u32, std::ptr::null_mut(), &mut ov) };
+            // SAFETY: no arguments: this thread's last error.
             let e = unsafe { GetLastError() };
             if r == 0 && e != ERROR_IO_PENDING {
                 return Err(ElevError::Broken(format!("the request did not go out ({})", std::io::Error::from_raw_os_error(e as i32))));
@@ -1387,9 +1424,11 @@ pub mod sys {
             let mut ov = overlapped(&ev);
             // SAFETY: an overlapped read into `buf`, waited for below before `buf` is touched.
             let r = unsafe { ReadFile(server.h, buf.as_mut_ptr(), buf.len() as u32, std::ptr::null_mut(), &mut ov) };
+            // SAFETY: no arguments: this thread's last error.
             let err = unsafe { GetLastError() };
             let n = if r != 0 {
                 let mut n = 0u32;
+                // SAFETY: the read above completed at once; this only collects its count.
                 unsafe { GetOverlappedResult(server.h, &ov, &mut n, 1) };
                 n
             } else if err == ERROR_IO_PENDING {
@@ -1414,6 +1453,7 @@ pub mod sys {
     pub struct Client(pub HANDLE);
     impl Drop for Client {
         fn drop(&mut self) {
+            // SAFETY: the handle this owns, closed once, on drop.
             unsafe { CloseHandle(self.0) };
         }
     }
@@ -1467,7 +1507,9 @@ pub mod sys {
             // SAFETY: a NUL-terminated name; the handle is ours.
             let h = unsafe { CreateFileW(w.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, std::ptr::null(), OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, std::ptr::null_mut()) };
             if h == INVALID_HANDLE_VALUE {
+                // SAFETY: no arguments: this thread's last error.
                 if unsafe { GetLastError() } == ERROR_PIPE_BUSY {
+                    // SAFETY: a NUL-terminated name; a bounded wait.
                     unsafe { WaitNamedPipeW(w.as_ptr(), 2000) };
                     continue;
                 }
@@ -1475,6 +1517,7 @@ pub mod sys {
             }
             let c = Client(h);
             let mut server = 0u32;
+            // SAFETY: our pipe handle and an out value.
             if unsafe { GetNamedPipeServerProcessId(h, &mut server) } == 0 {
                 return None;
             }

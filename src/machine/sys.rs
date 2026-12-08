@@ -182,6 +182,7 @@ fn own_sid() -> Option<Vec<u8>> {
         return None;
     }
     let out = token_sid(tok);
+    // SAFETY: the handle opened above, closed once.
     unsafe { CloseHandle(tok) };
     out
 }
@@ -193,6 +194,7 @@ fn token_sid(tok: HANDLE) -> Option<Vec<u8>> {
     // SAFETY: a size query, then a u64-aligned buffer of that size.
     unsafe { GetTokenInformation(tok, TokenUser, std::ptr::null_mut(), 0, &mut need) };
     let mut tu = vec![0u64; (need as usize).div_ceil(8).max(8)];
+    // SAFETY: our token handle, a buffer and its size in bytes.
     if unsafe { GetTokenInformation(tok, TokenUser, tu.as_mut_ptr().cast(), (tu.len() * 8) as u32, &mut need) } == 0 {
         return None;
     }
@@ -249,6 +251,7 @@ fn is_own(h: &Ph, mine: &Option<Vec<u8>>) -> bool {
         return false;
     }
     let sid = token_sid(tok);
+    // SAFETY: the handle opened above, closed once.
     unsafe { CloseHandle(tok) };
     sid.as_deref() == Some(mine.as_slice())
 }
@@ -316,6 +319,7 @@ fn name_surrogate(p: &Path) -> bool {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FileAttributeTagInfo, GetFileInformationByHandleEx};
     let Ok(f) = std::fs::OpenOptions::new().access_mode(0x80).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(p) else { return true };
+    // SAFETY: all-zero is a valid value of this plain C struct.
     let mut info: FILE_ATTRIBUTE_TAG_INFO = unsafe { std::mem::zeroed() };
     // SAFETY: a plain struct filled for an open handle.
     let ok = unsafe { GetFileInformationByHandleEx(f.as_raw_handle(), FileAttributeTagInfo, (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(), size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32) } != 0;
@@ -365,7 +369,13 @@ const IID_IFILEOPERATION: GUID = GUID::from_u128(0x947aab5f_0a5c_4c13_b4d6_4bf78
 struct Com(*mut c_void);
 
 impl Com {
+    /// The object's vtable, read as `T`.
+    ///
+    /// # Safety
+    /// `T` must lay out the slots of the interface this object was asked for, in Windows' order.
     unsafe fn vtbl<T>(&self) -> &T {
+        // SAFETY: `self.0` is a live interface pointer this `Com` owns (released on drop); a COM
+        // object's first field is its vtable pointer, and the borrow ends before the release.
         unsafe { &**(self.0 as *const *const T) }
     }
 }
@@ -399,6 +409,7 @@ impl Apartment {
 impl Drop for Apartment {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: pairs the CoInitializeEx that succeeded on this thread when this was made.
             unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
         }
     }
@@ -414,6 +425,7 @@ fn can_recycle(path: &Path) -> Result<(), String> {
     if unsafe { GetVolumePathNameW(p.as_ptr(), rootb.as_mut_ptr(), rootb.len() as u32) } == 0 {
         return Err("cannot tell which drive it is on, so it is left where it is".into());
     }
+    // SAFETY: the NUL-terminated root GetVolumePathNameW wrote into the buffer above.
     match unsafe { GetDriveTypeW(rootb.as_ptr()) } {
         3 => Ok(()),
         _ => Err("its drive has no Recycle Bin, and VibeScamCheck never deletes for good".into()),
@@ -567,6 +579,7 @@ mod svc {
     }
 
     pub fn state(h: &Sc) -> Result<u32, String> {
+        // SAFETY: all-zero is a valid value of this plain C struct.
         let mut st: SERVICE_STATUS = unsafe { std::mem::zeroed() };
         // SAFETY: a status struct for an open handle.
         if unsafe { QueryServiceStatus(h.0, &mut st) } == 0 {
@@ -580,9 +593,11 @@ mod svc {
         if state(&h)? == SERVICE_STOPPED {
             return Ok(false);
         }
+        // SAFETY: all-zero is a valid value of this plain C struct.
         let mut st: SERVICE_STATUS = unsafe { std::mem::zeroed() };
         // SAFETY: a stop request for an open handle.
         if unsafe { ControlService(h.0, SERVICE_CONTROL_STOP, &mut st) } == 0 {
+            // SAFETY: no arguments: this thread's last error.
             let e = unsafe { windows_sys::Win32::Foundation::GetLastError() };
             // Already stopping or stopped: wait below.
             if e != 1062 && e != 1061 {
@@ -603,6 +618,7 @@ mod svc {
         let (_scm, h) = open(name, SERVICE_START | SERVICE_QUERY_STATUS)?;
         // SAFETY: a start without arguments.
         if unsafe { StartServiceW(h.0, 0, std::ptr::null()) } == 0 {
+            // SAFETY: no arguments: this thread's last error.
             let e = unsafe { windows_sys::Win32::Foundation::GetLastError() };
             if e != 1056 {
                 return Err(text::os_words(e));
@@ -739,6 +755,7 @@ impl Machine for SystemMachine {
         }
         let mine = own_sid();
         let mut out = Vec::new();
+        // SAFETY: all-zero is a valid value of this plain C struct.
         let mut e: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
         e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         // SAFETY: the snapshot and an entry struct with its size set.
@@ -754,11 +771,13 @@ impl Machine for SystemMachine {
                 }
                 out.push(p);
             }
+            // SAFETY: our snapshot handle and the entry, its dwSize set before the first call.
             ok = unsafe { Process32NextW(snap, &mut e) } != 0;
             if out.len() > 20_000 {
                 break;
             }
         }
+        // SAFETY: the handle opened above, closed once.
         unsafe { CloseHandle(snap) };
         Ok(out)
     }
@@ -781,6 +800,7 @@ impl Machine for SystemMachine {
         if unsafe { TerminateProcess(h.0, 1) } == 0 {
             return Err(format!("Windows did not let VibeScamCheck end it ({})", io_words(&std::io::Error::last_os_error())));
         }
+        // SAFETY: the process handle opened above, still held; a bounded wait.
         unsafe { WaitForSingleObject(h.0, 5000) };
         Ok(())
     }
