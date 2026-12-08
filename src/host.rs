@@ -44,7 +44,9 @@ pub fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
 fn known_folder_with(id: &windows_sys::core::GUID, flags: u32) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
-    // SAFETY: the shell allocates the string; it is freed here.
+    // SAFETY: `p` is an out pointer the call fills. On success it is a NUL-terminated string the
+    // shell allocated, read only up to its NUL; it is freed once with CoTaskMemFree, which also
+    // takes the null left on failure.
     unsafe {
         let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
         let ok = SHGetKnownFolderPath(id, flags, std::ptr::null_mut(), &mut p) == 0;

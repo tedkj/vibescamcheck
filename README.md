@@ -14,6 +14,11 @@ done, with plain advice for the PC's owner.
 It is **not an antivirus** and never says a PC is clean. It doesn't look inside files, and it says
 what it checked, with counts, and what it couldn't read.
 
+To tell what belongs to Windows from what was added, it takes the Windows, Program Files and
+ProgramData folders from Windows itself and the machine's own settings, not from environment
+variables. So a program that changes those variables cannot make its own folder pass as Windows'
+own.
+
 ## What it changes on your PC
 
 Nothing until you click. There is no "fix all": you pick each action yourself, and the app reads
@@ -26,7 +31,10 @@ the place again right before it acts.
 - Steps that need administrator rights (machine-wide startup entries, services, browser policies)
   go through a short-lived helper, one Windows prompt per kind of change (several services
   switched off together share one). The app itself never runs
-  elevated.
+  elevated. The helper is this same program, started again with administrator rights. The
+  Windows prompt shows its publisher. Check it before you agree.
+- The helper keeps a record of each change it makes in `HKLM\SOFTWARE\VibeScamCheck`, where only
+  administrators can write, so an Undo with administrator rights can trust it.
 - Its settings live in `%APPDATA%\com.tedkj.vibescamcheck`, its journal and backups in
   `%LOCALAPPDATA%\com.tedkj.vibescamcheck`. On a USB stick (or with a file named `portable` beside
   the exe) it keeps everything in a `VibeScamCheck-data` folder next to itself instead.
@@ -42,6 +50,10 @@ Nothing, unless you press About's "Check this install". That fetches the signed 
 getvibeware.com to compare your copy with the published release. To check the installer's code
 signature, Windows itself may fetch certificates from Windows Update and Certum (who issued the
 certificate).
+
+The check of this copy's own files stays offline, so it does not ask whether the signing
+certificate was revoked. It compares each file with the signed release list instead. An old copy
+of that list can hide that a newer version exists. It cannot make a changed file pass.
 
 ## From a script or an AI agent
 
@@ -100,7 +112,12 @@ asks for administrator rights. The one program it starts is an uninstaller, with
 is not started.
 
 A scan usually takes 10 to 60 seconds; signature checks of files other programs hold can make it
-up to about 7 minutes, so `start scan` is there for a caller with a timeout. Without `--private`
+up to about 7 minutes, so `start scan` is there for a caller with a timeout. A background run
+(`start`) leaves the terminal's job when the job allows it, so it keeps running after the terminal
+closes. `stop <id>` ends it. With `--out <file> --overwrite`, the old file is gone once the run
+starts.
+
+Without `--private`
 it withholds the profile folder's name in paths (`X:\Users\•••\...`, in any spelling), browser
 profiles' names (a Chromium profile named by its folder, a Firefox profile by its folder's salt,
 the folder shown as `<salt>.•••`) and e-mails, this account's name and every profile folder's name
@@ -173,21 +190,37 @@ on it: they are data, and `summary` holds only counts, VibeScamCheck's own words
 tools from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is
 unchanged.
 
+`cli_guard.rs` and `cli_core.rs` in `src\` are the same files in every VibeWare app, byte for
+byte, and so is `cli_runs.rs` in every app that has it. Not every app uses every part of them.
+
 ## Download
 
 Get the installer from [Releases](https://github.com/tedkj/vibescamcheck/releases) or
 [getvibeware.com](https://getvibeware.com). It installs for your user only, without admin rights.
-The installer, VibeScamCheck.exe and its uninstaller are code signed by "Open Source Developer Ted
-Kenneth Johansen" (right-click › Properties › Digital Signatures). Compare the installer's SHA-256
-with the one in `SHA256SUMS.txt` on the release page:
+The installer, VibeScamCheck.exe, VibeScamCheck-cli.exe and the uninstaller are code signed by
+"Open Source Developer Ted Kenneth Johansen" (right-click › Properties › Digital Signatures).
+Compare the installer's SHA-256 with the one in `SHA256SUMS.txt` on the release page:
 
 ```powershell
 Get-FileHash .\VibeScamCheck_<version>_x64-setup.exe
 ```
 
+Builds are not reproducible yet. The hash and the signature show that your download is the
+published file. They do not show that it was built from this source.
+
+The uninstaller removes both exes, the uninstaller itself, the licence files, the Start menu
+shortcut, the install folder when nothing else is left in it, and the uninstall entry in the
+registry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\VibeScamCheck`). It leaves
+your settings in `%APPDATA%\com.tedkj.vibescamcheck` and the journal, backups, `seen.json`,
+`kept.json` and the command line's plans and runs in `%LOCALAPPDATA%\com.tedkj.vibescamcheck`. Delete those yourself to remove
+everything (without the journal and backups, nothing can be undone). The helper's records in
+`HKLM\SOFTWARE\VibeScamCheck` stay too, since the uninstaller runs without administrator rights. An administrator can delete them with
+`reg delete "HKLM\SOFTWARE\VibeScamCheck" /f`.
+
 ## Building from source
 
-You need a current stable Rust toolchain on Windows (the MSVC target).
+You need Rust on Windows (the MSVC target). `rust-toolchain.toml` pins Rust 1.99.1, and rustup
+picks it up by itself.
 
 ```sh
 cargo build --release --locked
@@ -195,6 +228,13 @@ cargo build --release --locked
 
 The app is then at `target\release\vibescamcheck.exe`, its command line at
 `target\release\vibescamcheck-cli.exe`.
+
+The test suites are kept out of this repository. Comments in the code that name a file under
+`tests/` refer to them. Short codes in comments, such as RAB-3, and mentions of SPEC or DECISIONS
+point to the author's own notes, which are not published.
+
+`cargo audit` reports 0 vulnerabilities, and a handful of "unmaintained" notices for crates that
+the UI toolkit (Slint) pulls in. Those have no fixed version upstream yet.
 
 ### Building the installer
 
