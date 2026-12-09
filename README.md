@@ -191,8 +191,8 @@ on it: they are data, and `summary` holds only counts, VibeScamCheck's own words
 tools from its own list and a new administrator account's name. `VibeScamCheck.exe` itself is
 unchanged.
 
-`cli_guard.rs` and `cli_core.rs` in `src\` are the same files in every VibeWare app, byte for
-byte, and so is `cli_runs.rs` in every app that has it. Not every app uses every part of them.
+The command line's shared plumbing (`cli_guard`, `cli_core` and `cli_runs`) is the
+`vibeware-cli` library, the same for every VibeWare app. Not every app uses every part of it.
 
 ## Download
 

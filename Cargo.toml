@@ -57,6 +57,10 @@ quick-xml = { version = "0.42", default-features = false }
 # About's install check: the release list's minisign signature (VibeFTP's updater uses the same
 # crate and key). No dependencies of its own.
 minisign-verify = "0.3"
+# The command line's shared plumbing (cli_core, cli_guard, cli_runs): one library for every
+# VibeWare app. A path while the library is unpublished; a pinned commit of its repository
+# from the first release that uses it.
+vibeware-cli = { path = "../vibeware-cli" }
 # Gdi and Dwm: the window fitted into its monitor's work area at start.
 windows-sys = { version = "0.101", features = [
     "Wdk_System_SystemInformation",
@@ -95,12 +99,6 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
-    # The command line's shared files (src/cli_core.rs, cli_guard.rs, cli_runs.rs): files made and
-    # renamed inside a folder held open (NtCreateFile, NtSetInformationFile), and the run
-    # machinery's names.
-    "Wdk_Foundation",
-    "Wdk_Storage_FileSystem",
-    "Win32_Globalization",
 ] }
 
 [build-dependencies]
@@ -110,6 +108,9 @@ embed-resource = "3.0.12"
 [dev-dependencies]
 i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
 png = "0.18"
+# The library's test helper `cli_runs::plant_junction` (a junction planted without a shell), for
+# this app's own tests only.
+vibeware-cli = { path = "../vibeware-cli", features = ["test-util"] }
 # A named pipe that never answers stands in for prefs.json on a dead share (window tests).
 windows-sys = { version = "0.101", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 
