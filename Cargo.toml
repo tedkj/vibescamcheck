@@ -1,6 +1,6 @@
 [package]
 name = "vibescamcheck"
-version = "0.2.3"
+version = "0.2.4"
 description = "VibeScamCheck: A first look after a scam call: remote-access tools, recent installs, extensions and pushy notifications."
 authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"
@@ -60,7 +60,7 @@ minisign-verify = "0.3"
 # The command line's shared plumbing (cli_core, cli_guard, cli_runs): one library for every
 # VibeWare app. A path while the library is unpublished; a pinned commit of its repository
 # from the first release that uses it.
-vibeware-cli = { path = "../vibeware-cli" }
+vibeware-cli = { git = "https://github.com/tedkj/vibeware-cli", rev = "a9bdcd9a4a732d18f990930d1c71dce21ea2d20d" }
 # Gdi and Dwm: the window fitted into its monitor's work area at start.
 windows-sys = { version = "0.101", features = [
     "Wdk_System_SystemInformation",
@@ -114,7 +114,7 @@ i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"
 png = "0.18"
 # The library's test helper `cli_runs::plant_junction` (a junction planted without a shell), for
 # this app's own tests only.
-vibeware-cli = { path = "../vibeware-cli", features = ["test-util"] }
+vibeware-cli = { git = "https://github.com/tedkj/vibeware-cli", rev = "a9bdcd9a4a732d18f990930d1c71dce21ea2d20d", features = ["test-util"] }
 # A named pipe that never answers stands in for prefs.json on a dead share (window tests).
 windows-sys = { version = "0.101", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 

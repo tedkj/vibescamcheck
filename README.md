@@ -143,7 +143,7 @@ A real run (on an empty data folder):
 > VibeScamCheck-cli.exe journal
 {
   "app": "vibescamcheck",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "contract": 2,
   "elevated": false,
   "command": "journal",
@@ -192,7 +192,7 @@ tools from its own list and a new administrator account's name. `VibeScamCheck.e
 unchanged.
 
 The command line's shared plumbing (`cli_guard`, `cli_core` and `cli_runs`) is the
-`vibeware-cli` library, the same for every VibeWare app. Not every app uses every part of it.
+[`vibeware-cli`](https://github.com/tedkj/vibeware-cli) library, the same for every VibeWare app. Not every app uses every part of it.
 
 ## Download
 
