@@ -69,8 +69,9 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(not(feature = "dev-hooks"))]
     let dev_home: Option<std::path::PathBuf> = None;
     // Portable or installed, decided before any prefs read; a data folder that is a link makes the
-    // copy read-only (`for_window`).
-    let exe = std::env::current_exe().ok();
+    // copy read-only (`for_window`). From the exe's final path (a junction or a subst drive to its
+    // folder resolved, so the marker and the data folder are where the exe really is).
+    let exe = std::env::current_exe().ok().map(|e| vibescamcheck::portable::final_path(&e));
     let setup = vibescamcheck::portable::for_window(vibescamcheck::portable::setup(exe.as_deref(), vibescamcheck::host::paths(), dev_home), exe.as_deref());
     // The probe hands back the value it was asked about, and `main` goes on with that one only: the
     // old binding is gone (`dev_probe`).

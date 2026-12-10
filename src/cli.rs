@@ -479,6 +479,10 @@ pub struct Services {
     /// `local_data\runs`, the scan's scratch to `local_data\cli\scratch`; the window's state files
     /// are read there, never written.
     pub setup: Setup,
+    /// The other place the app's folders could be (an installed copy's `VibeScamCheck-data`
+    /// beside the exe, a portable copy's profile folders): never written into, as the own folders
+    /// are not.
+    pub also: Vec<PathBuf>,
     pub spawn: Spawn,
     /// Whether the process of this id, started then (ms since 1970, when known), still runs.
     pub alive: Box<dyn Fn(u32, Option<i64>) -> bool>,
@@ -531,7 +535,7 @@ fn real_machines(seen: &Arc<NotChecked>) -> Machines {
 
 impl Services {
     /// The real services: this PC, its clocks, these folders.
-    pub fn system(setup: Setup) -> Services {
+    pub fn system((setup, also): (Setup, Vec<PathBuf>)) -> Services {
         let elevated = guard::elevation();
         // This process is the command line: a browser read with no gate on its thread is refused,
         // and signer checks read a file's company through its open handle (the window never says so).
@@ -553,6 +557,7 @@ impl Services {
             offset: core::local_offset_min,
             pause: Box::new(|ms| std::thread::sleep(std::time::Duration::from_millis(ms))),
             setup,
+            also,
             spawn: Box::new(cli_runs::spawn_detached),
             alive: Box::new(cli_runs::process_alive),
             probe: Box::new(guard::probe),
@@ -609,16 +614,30 @@ impl Services {
 }
 
 /// The app's folders, as the window's `main` decides them (`portable::setup`: beside the exe on a
-/// stick, else the profile's), or a dev home's in a dev-hooks build with VIBESCAMCHECK_DEV_HOME
-/// set, as the window takes it.
-pub fn folders() -> Setup {
+/// stick, else the profile's, from the exe's final path), or a dev home's in a dev-hooks build
+/// with VIBESCAMCHECK_DEV_HOME set, as the window takes it. With them the other place's folders
+/// (`Services::also`): the profile's for a portable copy, `VibeScamCheck-data` beside the exe for
+/// an installed one; none for a dev home.
+pub fn folders() -> (Setup, Vec<PathBuf>) {
     // Live checks only: a dev home stands in for the app's folders. Never in a shipped build.
     #[cfg(feature = "dev-hooks")]
     let dev_home = std::env::var_os("VIBESCAMCHECK_DEV_HOME").map(PathBuf::from);
     #[cfg(not(feature = "dev-hooks"))]
     let dev_home: Option<PathBuf> = None;
-    let exe = std::env::current_exe().ok();
-    crate::portable::setup(exe.as_deref(), crate::host::paths(), dev_home)
+    let exe = std::env::current_exe().ok().map(|e| crate::portable::final_path(&e));
+    let installed = crate::host::paths();
+    let dev = dev_home.is_some();
+    let setup = crate::portable::setup(exe.as_deref(), installed.clone(), dev_home);
+    let also = match (&setup.portable, exe.as_deref().and_then(Path::parent)) {
+        _ if dev => Vec::new(),
+        (Some(_), _) => vec![installed.config, installed.local_data],
+        (None, Some(dir)) => {
+            let beside = crate::portable::portable_paths(dir);
+            vec![beside.config, beside.local_data]
+        }
+        (None, None) => Vec::new(),
+    };
+    (setup, also)
 }
 
 /// What the shared run machinery needs from VibeScamCheck: its error type, its path rule and
@@ -989,9 +1008,13 @@ fn protected(svc: &Services) -> Protected {
 // exactly as the strict gate's "not refused" did. The scan's own reads keep their own gates
 // (`readonly::engine_gate`, `strict_gate`).
 
-/// VibeScamCheck's own folders (settings, local data) split: on this PC, and not.
+/// VibeScamCheck's own folders (settings, local data, and the other place's, `Services::also`)
+/// split: on this PC, and not. Only the folders in use decide whether a command may run
+/// (`own_data_here`): the other place off this PC is just never opened.
 fn own_folders(svc: &Services) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    guard::split_on_pc(&[svc.setup.paths.config.clone(), svc.setup.paths.local_data.clone()])
+    let mut own = vec![svc.setup.paths.config.clone(), svc.setup.paths.local_data.clone()];
+    own.extend(svc.also.iter().cloned());
+    guard::split_on_pc(&own)
 }
 
 /// The refusal of a command that needs VibeScamCheck's own data folder when it is not on this PC
