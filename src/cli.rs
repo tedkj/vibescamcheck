@@ -567,6 +567,22 @@ impl Services {
         &self.setup.paths.local_data
     }
 
+    /// Right before the first write into a portable copy's folders (the scan's scratch, a run
+    /// file; every other write comes after one of them or needs a file that is already there):
+    /// `VibeScamCheck-data` made, the one folder above the data folders that the shared library
+    /// does not make. A failure to make it is left to the write that follows, which refuses in its
+    /// own words (a write-protected stick). A link at that name is refused here: the library would
+    /// go through it.
+    fn make_data_root(&self) -> Result<(), Failure> {
+        if let Some((data, _)) = &self.setup.portable {
+            let _ = crate::portable::make_data_root(data);
+            if crate::portable::data_root_is_link(data) {
+                return Err(Failure::refused("VibeScamCheck-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(data));
+            }
+        }
+        Ok(())
+    }
+
     fn runs(&self) -> PathBuf {
         self.local_data().join("runs")
     }
@@ -1980,6 +1996,7 @@ impl Scratch {
     /// pinned, made and swept the same way.
     fn new(svc: &Services, own: bool) -> Result<Scratch, Failure> {
         let (data, parts): (PathBuf, &[&str]) = if own {
+            svc.make_data_root()?;
             (svc.local_data().to_path_buf(), &["cli", "scratch"])
         } else {
             (temp_base(svc).ok_or_else(|| Failure::refused("VibeScamCheck's own data folder is not on this PC (a profile kept on a server), so it was not opened.", PROFILE_OFF_PC).with_path(svc.local_data()))?, &["VibeScamCheck-cli", "scratch"])
@@ -2895,6 +2912,7 @@ fn empty_result(a: &ScanArgs, svc: &Services, now: i64, summary: &str) -> J {
 /// `_detached <id> <file>` and the scan's own line as the table writes it
 /// (`cli_core::command_line`: its sheet by full path, the copy starts elsewhere).
 fn start_scan(a: &ScanArgs, copy: Vec<OsString>, call: &Call, svc: &Services) -> Result<J, Failure> {
+    svc.make_data_root()?;
     let cfg = svc.runs_config();
     let host = RunHost { svc };
     let now = (svc.now_ms)().div_euclid(1000);

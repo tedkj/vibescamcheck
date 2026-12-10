@@ -346,6 +346,14 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
         if n == 0 {
             return Ok(());
         }
+        // A fresh portable copy has no VibeScamCheck-data yet, and the lock makes only the data
+        // folder itself, not a missing folder above it: that one folder is made first, so the
+        // first save takes the lock too (no further up; a link there was refused at start).
+        if self.locked
+            && let Some(up) = self.path.parent().and_then(Path::parent)
+        {
+            let _ = std::fs::create_dir(up);
+        }
         // Held until this returns: the read below, the changes and the write are one step for
         // every other writer of the file.
         let _held = if self.locked {

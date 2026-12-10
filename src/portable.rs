@@ -123,10 +123,48 @@ pub fn setup(exe: Option<&Path>, installed: Paths, dev_home: Option<PathBuf>) ->
     }
 }
 
-/// Whether the portable data folder can be written (a read-only stick cannot): a probe file made
-/// create-new and removed again, in the data folder when it is there, else beside the exe. Never
-/// on the window's thread (the stick may be slow).
+/// Whether the data folder (`<exe folder>\VibeScamCheck-data`) is a link (a junction or a symbolic
+/// link). The shared library takes no link from the data folders down, but this one sits above
+/// them, where the library goes through a junction to a local disk (a profile moved by one works):
+/// so the window and the command line refuse such a link themselves, or anyone holding the stick
+/// could send their writes into another folder.
+pub fn data_root_is_link(data: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    std::fs::symlink_metadata(data).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+}
+
+/// Makes the data folder (`<exe folder>\VibeScamCheck-data`) right before the command line's
+/// first write: the shared library makes the folders below it, but not a missing folder above
+/// them. Only that one folder, never the exe's folder; one already there is fine
+/// (`data_root_is_link` then says whether it may be used).
+pub fn make_data_root(data: &Path) -> std::io::Result<()> {
+    match std::fs::create_dir(data) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        r => r,
+    }
+}
+
+/// The window's folders. A portable copy whose data folder is a link runs as on a write-protected
+/// stick: its folders are put below the exe file itself, where no folder can be made and no file
+/// is found, so nothing is read or written through the link, and `writable` says read-only, which
+/// the window tells. The command line keeps the folders as they are (its protected list names the
+/// link's place) and refuses to write there (`link`).
+pub fn for_window(setup: Setup, exe: Option<&Path>) -> Setup {
+    match (&setup.portable, exe) {
+        (Some((data, _)), Some(exe)) if data_root_is_link(data) => Setup { paths: portable_paths(exe), ..setup },
+        _ => setup,
+    }
+}
+
+/// Whether the portable data folder can be written (a read-only stick cannot, nor a data folder
+/// that is a link: no probe goes through it): a probe file made create-new and removed again, in
+/// the data folder when it is there, else beside the exe. Never on the window's thread (the stick
+/// may be slow).
 pub fn writable(data: &Path) -> bool {
+    if data_root_is_link(data) {
+        return false;
+    }
     let dir = if data.is_dir() { data.to_path_buf() } else { data.parent().map(Path::to_path_buf).unwrap_or_default() };
     let probe = dir.join(format!(".vibescamcheck-probe-{}.tmp", std::process::id()));
     match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {

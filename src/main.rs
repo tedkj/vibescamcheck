@@ -68,9 +68,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let dev_home = std::env::var_os("VIBESCAMCHECK_DEV_HOME").map(std::path::PathBuf::from);
     #[cfg(not(feature = "dev-hooks"))]
     let dev_home: Option<std::path::PathBuf> = None;
-    // Portable or installed, decided before any prefs read.
+    // Portable or installed, decided before any prefs read; a data folder that is a link makes the
+    // copy read-only (`for_window`).
     let exe = std::env::current_exe().ok();
-    let setup = vibescamcheck::portable::setup(exe.as_deref(), vibescamcheck::host::paths(), dev_home);
+    let setup = vibescamcheck::portable::for_window(vibescamcheck::portable::setup(exe.as_deref(), vibescamcheck::host::paths(), dev_home), exe.as_deref());
     // The probe hands back the value it was asked about, and `main` goes on with that one only: the
     // old binding is gone (`dev_probe`).
     #[cfg(feature = "dev-hooks")]
