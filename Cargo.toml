@@ -1,6 +1,6 @@
 [package]
 name = "vibescamcheck"
-version = "0.2.4"
+version = "0.2.5"
 description = "VibeScamCheck: A first look after a scam call: remote-access tools, recent installs, extensions and pushy notifications."
 authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"
