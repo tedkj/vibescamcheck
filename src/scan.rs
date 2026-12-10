@@ -22,8 +22,8 @@ pub enum Answer {
     Tasks(Part, Result<Tasks, String>),
     Installed(Vec<crate::recent::Installed>, Vec<(String, String)>),
     Procs(Result<Vec<crate::machine::Proc>, String>, QuickAssist),
-    /// The services, those that could not be opened or read (said, never dropped: RSC4-2), those
-    /// in the registry the list leaves out (RSC5-1), and the remote hints.
+    /// The services, those that could not be opened or read (said, never dropped), those
+    /// in the registry the list leaves out, and the remote hints.
     Services(Result<Vec<Svc>, String>, Vec<(String, String)>, crate::unlisted::Unlisted, Vec<HintRead>),
     Saved(Vec<crate::recent::SavedFolder>),
     Browsers(Vec<crate::browsers::BrowserRead>, (Vec<crate::browsers::policies::Forced>, Vec<(String, String)>)),
@@ -97,14 +97,14 @@ pub fn part(i: usize, m: &dyn Machine, list: &List, now: i64, scratch: &Path, sw
         6 => {
             let (svcs, unread, unlisted) = match m.services() {
                 Ok((all, unread)) => {
-                    // Every name the list gave, those it could not open too (RSC5-1).
+                    // Every name the list gave, those it could not open too.
                     let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).chain(unread.iter().map(|(n, _)| n.as_str())).collect();
                     let unlisted = crate::unlisted::read(m, &names);
                     (Ok(detect::services_with_targets(m, all)), unread, unlisted)
                 }
                 Err(e) => (Err(e), Vec::new(), crate::unlisted::Unlisted::default()),
             };
-            // The hints see the hidden ones too (RSC6-6): a ScreenConnect service hidden from the
+            // The hints see the hidden ones too: a ScreenConnect service hidden from the
             // list still names its relay.
             let seen: Vec<Svc> = svcs.as_deref().unwrap_or(&[]).iter().chain(&unlisted.services).cloned().collect();
             let hints = detect::read_hints(m, list, &seen);

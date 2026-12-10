@@ -58,8 +58,8 @@ pub fn profiles(root: &Path, scratch: &Path) -> Result<(Vec<Profile>, Option<Str
     for (name, path, rel) in parse_ini(&ini) {
         let rel_path = path.replace('/', "\\");
         // A relative path of plain names is under the data folder. Anything else must be on a
-        // drive of this PC (RSC9-6), else it is never read or cleaned: a relative one with `.` or
-        // `..` resolved against the data folder as Windows does (RSC10-5: never skipped), any
+        // drive of this PC, else it is never read or cleaned: a relative one with `.` or
+        // `..` resolved against the data folder as Windows does (never skipped), any
         // other taken as written (a share or drive "relative" path would replace the folder in
         // `join`).
         let inside = rel && super::plain_relative(Path::new(&rel_path));
@@ -73,7 +73,7 @@ pub fn profiles(root: &Path, scratch: &Path) -> Result<(Vec<Profile>, Option<Str
             super::lexical(written).unwrap_or_else(|| written.to_path_buf())
         };
         let far = if inside { None } else { super::far(&dir) };
-        // The folders listed already: one set, linear (IN-VibeScamCheck-4).
+        // The folders listed already: one set, linear.
         if seen.contains(&dir) {
             continue;
         }
@@ -335,8 +335,8 @@ impl Drop for CopyDir {
 }
 
 /// Remove the read copies (`own_copy_dir`) that a VibeScamCheck no longer running left behind:
-/// a kill, a pulled stick or an abort (`panic = "abort"`) skips the `Drop` that removes them
-/// (SEC-ScamCheck-2). Only folders named `<pid>-<n>` whose process is not `alive`, and only
+/// a kill, a pulled stick or an abort (`panic = "abort"`) skips the `Drop` that removes them.
+/// Only folders named `<pid>-<n>` whose process is not `alive`, and only
 /// under `<scratch>\firefox-read`; a running one's copy (another window's scan) is left. Returns
 /// how many went.
 pub fn sweep_copies(scratch: &Path, alive: &dyn Fn(u32) -> bool) -> usize {
@@ -439,7 +439,7 @@ fn sites_of(c: &rusqlite::Connection) -> Result<Vec<Site>, String> {
         .query_map([PERM_TYPE], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?)))
         .map_err(|e| crate::text::clean(&e.to_string()))?;
     let mut out = Vec::new();
-    // One more than is kept tells the caller the list was cut (IN-VibeScamCheck-4).
+    // One more than is kept tells the caller the list was cut.
     for row in rows.take(super::MAX_SITES + 1) {
         let (origin, perm, time) = row.map_err(|e| crate::text::clean(&e.to_string()))?;
         out.push(Site { shown: crate::text::clean_max(&origin, 300), key: origin, setting: perm, modified: time.map(|ms| ms / 1000).filter(|s| *s > 0) });

@@ -29,7 +29,7 @@ pub struct FakeMachine {
     subkeys: Mutex<HashMap<(Hive, String), Vec<String>>>,
     subkey_errors: Mutex<HashMap<(Hive, String), String>>,
     /// Services this account may not open by name (a DACL that denies it, `sc sdset`): the
-    /// service manager's list leaves them out, and asking for one is this error (RSC5-1).
+    /// service manager's list leaves them out, and asking for one is this error.
     denied_services: Mutex<HashMap<String, String>>,
     pub procs: Mutex<Vec<Proc>>,
     pub procs_error: Mutex<Option<String>>,
@@ -38,14 +38,14 @@ pub struct FakeMachine {
     dir_errors: Mutex<HashMap<String, String>>,
     /// Folders whose listing runs out of time after this many entries (`slow_dir`).
     slow_dirs: Mutex<HashMap<String, usize>>,
-    /// Folder listings made outside a step (`autostart::sys::step`, RSC3-3).
+    /// Folder listings made outside a step (`autostart::sys::step`).
     pub lists_outside_step: std::sync::atomic::AtomicUsize,
     pub folders: Mutex<Folders>,
     /// The Windows folder the OS booted from (`GetSystemWindowsDirectoryW`).
     pub windows_dir: Mutex<Option<PathBuf>>,
     /// Files' `OriginalFilename` (`set_original`), by path.
     originals: Mutex<HashMap<String, String>>,
-    /// RSC9-7: files another one takes the place of after their first open
+    /// Files another one takes the place of after their first open
     /// (`replace_after_first_open`), and how often each path was opened (`sign`, `sign_named`).
     replaced: Mutex<HashMap<String, (crate::autostart::Signer, Option<String>)>>,
     opens: Mutex<HashMap<String, usize>>,
@@ -242,7 +242,7 @@ impl FakeMachine {
         self.originals.lock().unwrap().insert(low(Path::new(p)), name.into());
     }
 
-    /// RSC9-7: from its second open on (`sign` or `sign_named`), the file at `p` is another one,
+    /// From its second open on (`sign` or `sign_named`), the file at `p` is another one,
     /// signed `s` and named `name`: an administrator's swap between two opens.
     pub fn replace_after_first_open(&self, p: &str, s: crate::autostart::Signer, name: Option<&str>) {
         self.replaced.lock().unwrap().insert(low(Path::new(p)), (s, name.map(String::from)));
@@ -373,7 +373,7 @@ impl Machine for FakeMachine {
             return Err(e.clone());
         }
         let Some(v) = self.subkeys.lock().unwrap().get(&(hive, path.to_lowercase())).cloned() else { return Ok(None) };
-        // As the real listing: past its cap an error, never a list cut short (RSC6-2).
+        // As the real listing: past its cap an error, never a list cut short.
         crate::machine::subkeys_from(|i| v.get(i as usize).cloned().map_or(crate::machine::SubKey::Done, crate::machine::SubKey::Name)).map(Some)
     }
 

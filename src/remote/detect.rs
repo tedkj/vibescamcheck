@@ -22,7 +22,7 @@ pub struct Svc {
     pub target: Option<PathBuf>,
     pub read: Option<crate::autostart::def::Fresh>,
     /// Read from the registry: the service manager's list leaves it out and this account cannot
-    /// open it (`unlisted`, RSC6-6). For the detection only: never a Disable, never a reading.
+    /// open it (`unlisted`). For the detection only: never a Disable, never a reading.
     pub hidden: bool,
 }
 
@@ -113,7 +113,7 @@ pub fn read_hints(m: &dyn Machine, list: &List, services: &[Svc]) -> Vec<HintRea
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Way {
     Installed { index: usize, name: String, version: Option<String>, place: String },
-    /// `hidden`: one the service manager's list leaves out, read from the registry (RSC6-6).
+    /// `hidden`: one the service manager's list leaves out, read from the registry.
     Service { name: String, display: String, start: u32, delayed: bool, state: u32, image: String, relay: Option<String>, hidden: bool },
     Running { pid: u32, start: u64, name: String, image: Option<PathBuf>, own: bool },
     /// A scanner entry (Run key, startup folder, logon task) whose target matches.

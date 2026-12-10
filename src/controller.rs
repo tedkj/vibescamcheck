@@ -87,7 +87,7 @@ impl Services {
     /// `net::fetch_release_list`, and is the only place that names it.
     pub fn system(setup: Setup, fetch: Fetcher<str, Fetched>) -> Services {
         // The exe's identity as this process started from it, taken now, before an install
-        // could replace it, and handed to every check (FED3, RVD7).
+        // could replace it, and handed to every check.
         let started = crate::trust::exe_identity();
         Services {
             copy: Box::new(|t| crate::host::copy_text(t).is_ok()),
@@ -125,7 +125,7 @@ impl Services {
 /// How often the window looks whether a running check has its answer.
 const CHECK_POLL_MS: u64 = 50;
 
-/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE, review RAB-3):
+/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE):
 /// past it the answer is `TimedOut`, whatever the site or a proxy is doing, and the thread is
 /// left to end by itself (the real fetcher's read loop stops at the same deadline, and WinHTTP's
 /// own timeouts bound each step); its late answer goes nowhere.
@@ -231,23 +231,23 @@ pub enum BrowserState {
 
 /// What a worker brings back.
 pub enum Msg {
-    /// `due`: the kept backups to ask about (RSC12-1).
+    /// `due`: the kept backups to ask about.
     State { guid: String, user: String, pc_name: String, journal: Journal, kept: Kept, seen: Seen, told: Vec<(String, ToastKind)>, writable: Option<bool>, due: Vec<actions::Due> },
     Part { epoch: u64, part: Part },
     Signed { epoch: u64, results: Vec<SignedTarget> },
     /// The Full scan's tasks, and its verdicts on Windows' own hidden services (`unlisted::settle`).
     FullScan { epoch: u64, result: Result<(Part, Vec<(u8, bool)>), String> },
-    /// `warn`: what the user must not miss (a record the helper could not keep or close, RSC-2,
-    /// RSC-3), one toast each, said after the batch's own.
+    /// `warn`: what the user must not miss (a record the helper could not keep or close),
+    /// one toast each, said after the batch's own.
     Changed { done: Vec<Done>, errors: Vec<String>, notes: Vec<String>, warn: Vec<String>, declined: bool },
     UninstallReady { key: String, name: String, result: Result<Uninstaller, String> },
     /// `ended`: the answer of the job that ended the browser's processes (it set busy).
     CleanState { seq: u64, state: BrowserState, ended: bool },
     Saved(Result<PathBuf, String>),
     Told(String, ToastKind),
-    /// Kept backups deleted (or not): said, and the window's journal read again (RSC12-1, RSC12-3).
+    /// Kept backups deleted (or not): said, and the window's journal read again.
     Deleted(String, ToastKind),
-    /// A findings build for request `seq` of scan `epoch` (SCAMCHECK-3).
+    /// A findings build for request `seq` of scan `epoch`.
     Built { seq: u64, epoch: u64, built: Box<Built> },
 }
 
@@ -275,7 +275,7 @@ impl BuildIn {
     }
 }
 
-/// The findings builds asked for and shown (SCAMCHECK-3): newest wins, one at a time, the asks
+/// The findings builds asked for and shown: newest wins, one at a time, the asks
 /// made while one runs coalesced into one more.
 #[derive(Default, Debug)]
 struct Builds {
@@ -339,7 +339,7 @@ struct ScanState {
     parts: usize,
     finished: Option<i64>,
     signs: Arc<HashMap<String, (SignInfo, Option<FileKey>)>>,
-    /// Signer answers not in `signs` yet: a running build shares it (R-SCAMCHECK-7).
+    /// Signer answers not in `signs` yet: a running build shares it.
     fresh: Vec<(String, (SignInfo, Option<FileKey>))>,
     asked: HashSet<String>,
     sign_total: usize,
@@ -348,7 +348,7 @@ struct ScanState {
 
 impl ScanState {
     /// A signer batch: into the map in place when no build shares it, else kept aside until
-    /// the next build starts (never a copy of the whole map per batch, R-SCAMCHECK-7).
+    /// the next build starts (never a copy of the whole map per batch).
     fn add_signs(&mut self, results: Vec<SignedTarget>) {
         self.fresh.extend(results.into_iter().map(|(p, i, k)| (p, (i, k))));
         if let Some(map) = Arc::get_mut(&mut self.signs) {
@@ -391,7 +391,7 @@ enum Confirm {
     Uninstall { key: String, name: String, u: Uninstaller },
     Recycle { key: String, name: String, files: Vec<crate::findings::Bin> },
     DeleteBackups,
-    /// The kept backups due at start (RSC12-1): Delete, or Keep and be asked again next start.
+    /// The kept backups due at start: Delete, or Keep and be asked again next start.
     Due(Vec<actions::Due>),
 }
 
@@ -447,7 +447,7 @@ struct State {
 }
 
 impl State {
-    /// The scan finished and the findings built from all of it are in (RSC5-7): only then may the
+    /// The scan finished and the findings built from all of it are in: only then may the
     /// sheet be saved or the report copied, never from a build made while places were reading.
     fn report_ready(&self) -> bool {
         self.scan.finished.is_some() && self.built.complete
@@ -495,7 +495,7 @@ fn lock<X>(m: &Mutex<X>) -> std::sync::MutexGuard<'_, X> {
 }
 
 /// A change's refusal while the journal's lock stayed taken or stuck for the whole wait: its
-/// record could not go to disk first, so it was not made (F17).
+/// record could not go to disk first, so it was not made.
 pub const JOURNAL_BUSY: &str = "the journal was busy; try again";
 
 /// A change's refusal while a file that is not VibeScamCheck's (a read-only hard link someone put
@@ -536,7 +536,7 @@ fn fresh_seal() -> crate::records::Id {
 }
 
 /// Backup folders that are really gone after a prune or a delete (looked for on this run's
-/// `local`, `cleaner::backup_gone`, RSC11-1) stop being named by their records (so the journal's
+/// `local`, `cleaner::backup_gone`) stop being named by their records (so the journal's
 /// cap may drop those records again). One that is still there keeps its record.
 fn forget_gone(journal: &Store<Journal>, local: &Path, dirs: Vec<PathBuf>) {
     let gone: Vec<PathBuf> = dirs.into_iter().filter(|d| crate::browsers::cleaner::backup_gone(local, d)).collect();
@@ -545,7 +545,7 @@ fn forget_gone(journal: &Store<Journal>, local: &Path, dirs: Vec<PathBuf>) {
     }
 }
 
-/// When a kept clean-up backup goes, in the window's words (RSC11-2, RSC11-5; the words are in
+/// When a kept clean-up backup goes, in the window's words (the words are in
 /// `sheet_text`): on a stick, Ted's rule (`Journal::old_backups`, or with its PC); installed, one
 /// PC and one clock, so when deleted or 30 days old (Ted, 2026-10-29).
 pub fn backup_goes(portable: bool) -> &'static str {
@@ -556,28 +556,28 @@ pub fn backup_goes(portable: bool) -> &'static str {
 /// About's portable sentence): said in the portable tip.
 pub const PORTABLE_TRACE: &str = "Nothing goes to this PC's profile or registry but the changes you make, and Windows still records that a program ran (Prefetch, recent-programs lists).";
 
-/// What stays on the stick in portable mode, said plainly (SEC-ScamCheck-1, SEC-ScamCheck-4,
-/// RSC11-5: PCs past the 100 go at a later start, not at once).
+/// What stays on the stick in portable mode, said plainly (PCs past the 100 go at a
+/// later start, not at once).
 pub fn portable_words(dir: &str) -> String {
     format!("Portable: kept on this stick in {dir}: the settings, and for each PC it was used on its journal of changes and what was seen and kept (program names and paths, site names, account names, the PC's name). It keeps the {} PCs it was used on most recently; older ones go at a later start, once all of these files read whole. A clean-up's copy of the browser's files (the account and sites visited) is deleted once the clean-up is done; only if a clean-up fails part-way, or that delete fails, is it kept, as the way back. {} {PORTABLE_TRACE}", crate::kept::MAX_PCS, backup_goes(true))
 }
 
-/// The Clean up dialog's note on the backup (SEC-ScamCheck-1, RSC11-5).
+/// The Clean up dialog's note on the backup.
 pub fn clean_note(portable: bool) -> String {
     format!("First a copy of this profile's notification settings files is made (they also hold the signed-in account and sites visited). It is deleted once the clean-up is done; only if the clean-up fails part-way, or that delete fails, is it kept, as the way back. {}", backup_goes(portable))
 }
 
 /// A kept backup as the window names it: whose it is, its browser and the day it was made (by
-/// that PC's clock), e.g. "Another PC · Chrome · made 01.10.2026" (RSC12-1). Another PC is
+/// that PC's clock), e.g. "Another PC · Chrome · made 01.10.2026". Another PC is
 /// never named: the customer in front of this PC must not see earlier customers' PC names
-/// (X15PRV-3, Ted 2026-11-15).
+/// (Ted 2026-11-15).
 fn backup_label(d: &actions::Due, guid: &str, local: &dyn Fn(i64) -> i64) -> String {
     let pc = if d.pc == guid { "This PC" } else { "Another PC" };
     format!("{pc} · {} · made {}", d.browser.name(), dates::day_text(local(d.time)))
 }
 
 /// The start-up dialog's line for a due backup: its label and its age by this PC's clock, and
-/// why it is due when its PC was dropped (RSC12-1).
+/// why it is due when its PC was dropped.
 fn due_line(d: &actions::Due, guid: &str, now: i64, local: &dyn Fn(i64) -> i64, place: &str) -> String {
     let age = if d.time > now { "its date is ahead of this PC's clock".to_string() } else { format!("{} old", text::count(((now - d.time) / 86_400) as usize, "day", "days")) };
     let why = if d.dropped { format!(" · its PC was removed from {place}") } else { String::new() };
@@ -585,7 +585,7 @@ fn due_line(d: &actions::Due, guid: &str, now: i64, local: &dyn Fn(i64) -> i64, 
 }
 
 /// Delete these kept backups one by one (`cleaner::remove_backup`); the records of those gone
-/// stop naming them (`forget_gone`). What a delete did, said once and plainly (RSC12-1, RSC12-3):
+/// stop naming them (`forget_gone`). What a delete did, said once and plainly:
 /// Ok only when every one is gone, else an error naming each one left, why, and where it is;
 /// `then` says what happens to those.
 fn delete_kept(local: &Path, journal: &Store<Journal>, list: &[actions::Due], guid: &str, local_time: &dyn Fn(i64) -> i64, portable: bool, then: &str) -> (String, ToastKind) {
@@ -642,7 +642,7 @@ impl Ctx {
         self.journal.change(Arc::new(move |j: &mut Journal| j.upsert(r.clone())));
     }
 
-    /// Pending records that must be in the journal before their changes are made (F17), in one
+    /// Pending records that must be in the journal before their changes are made, in one
     /// write. Err: the journal's lock stayed taken (or stuck) for the whole wait, or a file not
     /// VibeScamCheck's sits at its name: nothing was written, and the changes must not be made. A
     /// journal that cannot be written for another reason (a read-only stick) keeps them in memory,
@@ -712,10 +712,10 @@ impl Ctx {
         let mut done = Vec::new();
         let mut errors = Vec::new();
         let mut notes = Vec::new();
-        // Records the helper could not keep (RU-3) or close (RSC-2): one note each (RSC-3).
+        // Records the helper could not keep or close: one note each.
         let (mut unkept, mut unclosed) = (Vec::new(), Vec::new());
         let mut declined = false;
-        // The journal's record could not go first once (F17: its lock busy or stuck, or a file not
+        // The journal's record could not go first once (its lock busy or stuck, or a file not
         // VibeScamCheck's at its name): the rest of the batch is not tried either (no second wait,
         // no prompt for a request that would not be sent).
         let busy: std::cell::Cell<Option<crate::store_lock::Blocked>> = std::cell::Cell::new(busy);
@@ -750,12 +750,12 @@ impl Ctx {
             // Each item's seal (`records`): a change gets a fresh id the helper records it under
             // once done; an undo names the helper's record of the change it undoes. The journal
             // only names it: the helper checks its own record. No record named, one the helper
-            // could not keep (RU-3), one past its 30 days (RSC-1: `records::expired`, on the
+            // could not keep, one past its 30 days (`records::expired`, on the
             // journal's time) or stamped more than a day ahead of the clock (`records::ahead`): no
             // undo as administrator, said so, and no prompt for it. The journal's time is never
             // later than the record's, so for age the app is never more lenient than the helper;
             // a record stamped just ahead of the clock can still be refused by the helper
-            // (`records::AHEAD`) after the prompt (RPSC-8).
+            // (`records::AHEAD`) after the prompt.
             let journal = self.journal.current();
             let now = (self.now)();
             let mut items = Vec::new();
@@ -844,13 +844,13 @@ impl Ctx {
                             Ctx::found(rec, f, &mut notes);
                             rec.status = Ctx::status_of(&o);
                             match (&o, note) {
-                                // Done, but the helper could not keep its record (RU-3): said now,
+                                // Done, but the helper could not keep its record: said now,
                                 // and its Undo says so later with no prompt.
                                 (Outcome::Done, Some(why)) if rec.seal.is_some() => {
                                     rec.seal = Some(crate::records::UNKEPT.into());
                                     unkept.push((rec.name.clone(), crate::text::app_words(&why)));
                                 }
-                                // Undone, but its record could not be closed (RSC-2).
+                                // Undone, but its record could not be closed.
                                 (Outcome::Done, Some(why)) if rec.undo_of.is_some() => unclosed.push((rec.name.clone(), crate::text::app_words(&why))),
                                 _ => {}
                             }
@@ -875,7 +875,7 @@ impl Ctx {
     fn uninstall(&self, key: String, name: String, u: Uninstaller, hwnd: isize) -> Msg {
         let it = Item { key, name: name.clone(), change: Change::Uninstall { name, command: u.shown.clone() }, undo_of: None, read: None };
         let mut rec = self.record(&it, Status::Pending);
-        // Its record on disk first, or the uninstaller is not run (F17).
+        // Its record on disk first, or the uninstaller is not run.
         if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
             return Msg::Changed { done: vec![Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn: Vec::new(), declined: false };
         }
@@ -900,7 +900,7 @@ impl Ctx {
             let it = Item { key: key.clone(), name: shown, change: Change::Recycle { path: path.clone(), ended: procs.iter().map(|p| p.0).collect() }, undo_of: None, read: None };
             match self.m.stat(&path) {
                 Ok(Some(st)) if !st.dir => {
-                    // The very file the scan saw (SCAMCHECK-10): by its identity once the signer
+                    // The very file the scan saw: by its identity once the signer
                     // read it, else by the listing's size and creation.
                     let same = match was {
                         Some(k) => self.m.file(&path).key == Some(k),
@@ -921,7 +921,7 @@ impl Ctx {
                 }
             }
             let mut rec = self.record(&it, Status::Pending);
-            // Its record on disk first, or nothing is ended or moved (F17).
+            // Its record on disk first, or nothing is ended or moved.
             if let Some(b) = busy.or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
                 busy = Some(b);
                 done.push(Done { item: it, status: Some(Status::Failed(blocked_words(b).into())) });
@@ -979,20 +979,20 @@ impl Ctx {
         let now = (self.now)();
         let name = cleaner::backup_name(now + (self.offset)(now), &id6(&rec.id));
         let dest = cleaner::backup_dir(&self.local_data, &self.guid, d.browser, &d.folder, &name);
-        // A failed backup removes only the folder it made itself (IN-VibeScamCheck-8).
+        // A failed backup removes only the folder it made itself.
         let hashes = match cleaner::backup(&plan, &dest) {
             Ok(h) => h,
             Err(e) => return fail(item, format!("the backup failed ({e}): nothing was changed")),
         };
         // The PC's name goes with the backup, so the start-up dialog can say where a kept one came
-        // from (RSC12-1).
+        // from.
         let pc_name = Some(text::clean_max(&self.m.computer_name(), 60)).filter(|n| !n.trim().is_empty());
         if let Change::Clean(dn) = &mut rec.change {
             dn.backup = Some(dest.clone());
             dn.hashes = hashes.clone();
             dn.pc_name = pc_name.clone();
         }
-        // Its record on disk first, or nothing is changed and the backup just made goes (F17). A
+        // Its record on disk first, or nothing is changed and the backup just made goes. A
         // backup that cannot be deleted then has no record to name it: said as a warning (the
         // only place its path is shown), with where it is.
         if let Err(b) = self.write_first(std::slice::from_ref(&rec)) {
@@ -1000,13 +1000,13 @@ impl Ctx {
             return Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn, declined: false };
         }
         let r = cleaner::apply(&plan, now, &id6(&rec.id));
-        // SEC-ScamCheck-1: the backup (the customer's whole Preferences or Firefox files: the
+        // The backup (the customer's whole Preferences or Firefox files: the
         // account, the sites visited) lives only while its clean-up runs. Once the job is closed
         // it goes, this one's only: done (its Undo is the recorded inverse edit, never the
         // backup), or failed with the files as they were. Kept only when a failure may have
         // changed them, and said so.
         // A delete that fails (a file held open) is said: the copy stays until it is deleted in
-        // the Journal or by Delete when a start asks about it (RSC9-4, RSC12-1).
+        // the Journal or by Delete when a start asks about it.
         let drop_backup = |rec: &mut Record, notes: &mut Vec<String>| {
             if let Change::Clean(dn) = &mut rec.change {
                 if cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest)) == 1 {
@@ -1058,7 +1058,7 @@ impl Ctx {
             BrowserState::Checking => return Msg::Told("Not undone.".into(), ToastKind::Error),
         }
         let mut rec = self.record(&item, Status::Pending);
-        // Its record on disk first, or nothing is undone (F17).
+        // Its record on disk first, or nothing is undone.
         if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
             busy.set(Some(b));
             // Named, so several clean-ups refused in one batch are told apart.
@@ -1083,7 +1083,7 @@ impl Ctx {
         Msg::Changed { done: vec![Done { item, status: Some(rec.status) }], errors: Vec::new(), notes, warn: Vec::new(), declined: false }
     }
 
-    /// An undo of several changes, in one worker and one answer (X15CON-1): the clean-ups one
+    /// An undo of several changes, in one worker and one answer: the clean-ups one
     /// after the other, in the order given (newest first), since each one reads and rewrites the
     /// whole Preferences file; then the rest as a batch (`run`). A clean-up not undone is said
     /// as a warning of its own.
@@ -1122,7 +1122,7 @@ impl App {
         let session = fresh_id((svc.now)());
         let app = Rc::new(App {
             ui: ui.as_weak(),
-            // VibeScamCheck-cli.exe writes the journal too (plan/apply/undo): every write under its lock (F17).
+            // VibeScamCheck-cli.exe writes the journal too (plan/apply/undo): every write under its lock.
             journal_store: Store::new(local.join("journal.json")).locked(),
             seen_store: Store::new(local.join("seen.json")),
             // VibeScamCheck-cli.exe's `keep` writes kept.json too: every write under its lock.
@@ -1284,9 +1284,9 @@ impl App {
     /// two seconds), then write what is unwritten, the app's own records first.
     ///
     /// The last writes run on a thread of its own, waited for at most two seconds: a prefs file
-    /// on a share that stopped answering never holds the window's thread for good (VibePing
-    /// PING-8, review X15CON-4). The journal, the seen list and the kept list are always written,
-    /// before prefs (X15RFAMBC-4, as VibePath): a journal write that failed earlier gets its last
+    /// on a share that stopped answering never holds the window's thread for good (as in
+    /// VibePing). The journal, the seen list and the kept list are always written,
+    /// before prefs (as in VibePath): a journal write that failed earlier gets its last
     /// try even while prefs hang, so its Undo is there next time. A prefs thread still busy after
     /// its two seconds is not waited for, and prefs are then not written: the prefs store is
     /// stopped (`Store::stop`, the prefs store only, never the journal's, the seen list's or the
@@ -1304,7 +1304,7 @@ impl App {
         let (tx, rx) = channel::<()>();
         // seen.json and kept.json first, then the journal with its lock waited for briefly
         // (`flush_at_exit`: a companion holding it must not use up the two seconds), all before
-        // prefs (X15RFAMBC-4).
+        // prefs.
         std::thread::spawn(move || {
             seen_store.flush();
             kept_store.flush_at_exit();
@@ -1351,7 +1351,7 @@ impl App {
         let installed = self.svc.setup.portable.is_none();
         std::thread::spawn(move || {
             let local = inspect(&installed);
-            // The exe updated or replaced under this one while it ran: nothing to compare (FED3).
+            // The exe updated or replaced under this one while it ran: nothing to compare.
             let rows = if local.replaced {
                 crate::check::replaced_rows(&release, &local)
             } else {
@@ -1488,7 +1488,7 @@ impl App {
                 self.toast(&format!("Saved {name}, and opened it in your browser to print."), ToastKind::Ok, Some(p));
             }
             Msg::Saved(Err(e)) => self.toast(&format!("The sheet could not be saved: {e}"), ToastKind::Error, None),
-            // Never ends a busy job (X15CON-10): only the jobs that set busy answer for it.
+            // Never ends a busy job: only the jobs that set busy answer for it.
             Msg::Told(t, k) => self.toast(&t, k, None),
             Msg::Deleted(t, k) => {
                 self.st.borrow_mut().journal = self.journal_store.current();
@@ -1522,7 +1522,7 @@ impl App {
                 told.push(("seen.json could not be read: nothing is \"new\" this time, and the old file will be kept as seen.json.broken.".to_string(), ToastKind::Error));
             }
             kept.load();
-            // RSC10-4: the order this stick was used in (`kept::stale_pcs`).
+            // The order this stick was used in (`kept::stale_pcs`).
             let pc = guid.clone();
             kept.change(Arc::new(move |x: &mut Kept| x.started(&pc)));
             if kept.broken() {
@@ -1532,7 +1532,7 @@ impl App {
             // one step (a journal of many records on files that do not answer costs the first
             // scan at most 25 s per kind of read, `sys::STEP_WAIT` and its grace, never one limit
             // each; those not read stay pending).
-            // F17: a record whose writer still runs is not settled; the write settles a record only
+            // A record whose writer still runs is not settled; the write settles a record only
             // while the journal, read again under its lock, still holds it pending with its writer
             // gone (`settle_orphan`).
             let settled = crate::autostart::sys::step(|| {
@@ -1554,10 +1554,10 @@ impl App {
             if settled > 0 {
                 told.push((format!("{settled} change{} left pending when VibeScamCheck last stopped {} checked and settled (see the Journal).", if settled == 1 { "" } else { "s" }, if settled == 1 { "was" } else { "were" }), ToastKind::Info));
             }
-            // RSC11-2 (Ted's rules, 2026-10-29): this start counts on every kept backup another PC
+            // Ted's rules (2026-10-29): this start counts on every kept backup another PC
             // made; a kept backup of any PC is due once it is 30 days old by this PC's clock and,
             // on a stick, the app has started on 3 other PCs since; installed, the age alone.
-            // RSC12-1 (Ted's call, 2026-10-29): a due backup is never deleted silently; it is
+            // Ted's call (2026-10-29): a due backup is never deleted silently; it is
             // listed below and asked about.
             let pc = guid.clone();
             if j.clone().started_on(&pc) {
@@ -1565,22 +1565,22 @@ impl App {
                     x.started_on(&pc);
                 }));
             }
-            // SEC-ScamCheck-2: the Firefox read copies a VibeScamCheck no longer running left.
+            // The Firefox read copies a VibeScamCheck no longer running left.
             let running: Option<HashSet<u32>> = m.processes().ok().map(|p| p.iter().map(|x| x.pid).collect());
             if let Some(running) = running {
                 crate::browsers::firefox::sweep_copies(&local, &|pid| running.contains(&pid));
             }
-            // SEC-ScamCheck-4: the PCs past the `kept::MAX_PCS` used most recently go from the
-            // state files, judged only on all three read whole at this start (RSC9-3: never on a
-            // broken or unreadable one), and said once. No clock decides it (RSC10-4).
+            // The PCs past the `kept::MAX_PCS` used most recently go from the
+            // state files, judged only on all three read whole at this start (never on a
+            // broken or unreadable one), and said once. No clock decides it.
             // A companion's rename of the journal is not "cannot be read" (`unreadable_now`).
             let whole = [(journal.broken(), journal.unreadable_now()), (seen.broken(), seen.unreadable_now()), (kept.broken(), kept.unreadable_now())].iter().all(|(broken, blind)| !broken && !blind);
             let stale = if whole { crate::kept::stale_pcs(&sn, &journal.current(), &kept.current(), &guid) } else { Vec::new() };
-            // RSC12-1: the kept backups due by age, and every one of a dropped PC, are asked about
+            // The kept backups due by age, and every one of a dropped PC, are asked about
             // (`Msg::State::due`); none is deleted here. One already gone from the data folder is
             // only forgotten; one whose record names no folder of ours is never touched.
             let due = journal.current().due(now, portable.is_some(), &stale.iter().cloned().collect());
-            // RSC11-3, RSC12-4: a PC left only for kept backups was said as removed when it was
+            // A PC left only for kept backups was said as removed when it was
             // dropped: never again, whichever way its last backup goes.
             let (jc, kc) = (journal.current(), kept.current());
             let (held, dropped): (Vec<String>, Vec<String>) = stale.into_iter().partition(|pc| !sn.pcs.contains_key(pc) && !kc.pcs.contains_key(pc) && jc.only_backups(pc));
@@ -1642,7 +1642,7 @@ impl App {
         self.ask_due();
     }
 
-    /// RSC12-1 (Ted's call, 2026-10-29): the kept backups due at start, listed (the PC each came
+    /// Ted's call (2026-10-29): the kept backups due at start, listed (the PC each came
     /// from, the day it was made, its age); Delete (the default) deletes them and says how it
     /// went, Keep leaves them and the next start asks again. Asked once no other dialog is open.
     fn ask_due(&self) {
@@ -1676,7 +1676,7 @@ impl App {
             let epoch = st.scan.epoch + 1;
             st.scan = ScanState { epoch, look: Arc::new(Look { started: (self.svc.now)(), ..Look::default() }), ..ScanState::default() };
             st.full = false;
-            // The old Full scan's count goes with it (RSC5-8).
+            // The old Full scan's count goes with it.
             st.hidden_tasks = None;
             epoch
         };
@@ -1846,7 +1846,7 @@ impl App {
                     (h, st.scan.look.tasks_unread())
                 };
                 self.sign_new(epoch);
-                // "Every" only beside a list read whole (RSC5-3).
+                // "Every" only beside a list read whole.
                 let words = if unread == 0 {
                     format!("Full scan: every scheduled task read ({} hidden from this account).", hidden.unwrap_or(0))
                 } else {
@@ -1877,7 +1877,7 @@ impl App {
         }
     }
 
-    /// SCAMCHECK-3: the findings are built off the window's thread. A request arms a short
+    /// The findings are built off the window's thread. A request arms a short
     /// timer (a burst of signer batches is one build); one build runs at a time, and what was
     /// asked meanwhile is built once after it; a build for an older scan is never shown. The
     /// tests' manual mode builds at once. Returns whether the build is done (manual).
@@ -2090,7 +2090,7 @@ impl App {
                     models.push(self.finding_row(f, sel));
                     refs.push(RowRef::Finding(f.key.clone()));
                 }
-                // A first look at this PC (VibeBoot R-BOOT-3): a key's last change may be any
+                // A first look at this PC: a key's last change may be any
                 // change, so "added" is said as not known until the next look can tell.
                 let first_look = st.baseline.last_look.is_none() && st.baseline.known.is_empty();
                 if g == Group::Added && complete && first_look && fs.iter().any(|f| f.when.as_ref().is_some_and(|w| w.source == crate::findings::KEY_CHANGED)) {
@@ -2102,14 +2102,14 @@ impl App {
                     refs.push(RowRef::Note);
                 }
                 if g == Group::Remote && complete && fs.is_empty() {
-                    // A kept tool did turn up: never "none turned up" beside it (SCAMCHECK-1).
+                    // A kept tool did turn up: never "none turned up" beside it.
                     let kept: Vec<&str> = built.findings.iter().filter(|f| f.kept && matches!(f.about, crate::findings::About::Remote { .. } | crate::findings::About::QuickAssist { .. })).map(|f| f.what.as_str()).collect();
                     let words = if kept.is_empty() { crate::findings::remote_none(&built, self.svc.list.tools.len()) } else { format!("Nothing new: {} kept on purpose (under Kept).", kept.join(", ")) };
                     models.push(note(words, 0));
                     refs.push(RowRef::Note);
                 }
                 if g == Group::System {
-                    // Each place not read whole, with why (RSC4-4).
+                    // Each place not read whole, with why.
                     for (words, tone) in crate::findings::place_notes(&built) {
                         models.push(note(words, tone));
                         refs.push(RowRef::Note);
@@ -2293,7 +2293,7 @@ impl App {
         if f.actions.is_empty() {
             note = "Nothing to do here but look: keep it, or leave it.".into();
         }
-        // R-SCAMCHECK-2: Keep waits for the signer; R-SCAMCHECK-3: a kept one that changed can be
+        // Keep waits for the signer; a kept one that changed can be
         // kept as it is now, or stopped keeping.
         let waits = self.keep_waits(&f);
         let keep = if f.kept {
@@ -2326,7 +2326,7 @@ impl App {
         self.select(key.to_string());
     }
 
-    /// A new pick: only the two rows whose mark changes and the detail panel (SCAMCHECK-3: a
+    /// A new pick: only the two rows whose mark changes and the detail panel (a
     /// click never builds or lays out the whole list).
     fn select(&self, key: String) {
         let (old, new) = {
@@ -2488,7 +2488,7 @@ impl App {
         });
     }
 
-    /// R-SCAMCHECK-2: Keep is not offered while the signer still checks any of the finding's
+    /// Keep is not offered while the signer still checks any of the finding's
     /// files (its identity, size or signer not known yet): a print without them is no keep.
     fn keep_waits(&self, f: &crate::findings::Finding) -> bool {
         !f.kept && self.st.borrow().scan.signs_pending() > 0 && f.print.files.iter().any(|x| x.id.is_none() || x.size.is_none() || x.signer.is_none())
@@ -2503,7 +2503,7 @@ impl App {
         self.set_kept(&f, !f.kept);
     }
 
-    /// "Stop keeping" a kept finding that changed (R-SCAMCHECK-3): judged afresh, not kept again.
+    /// "Stop keeping" a kept finding that changed: judged afresh, not kept again.
     fn detail_unkeep(&self) {
         let Some(f) = self.selected() else { return };
         if f.kept || f.changed.is_some() {
@@ -2553,7 +2553,7 @@ impl App {
     }
 
     /// A batch, with clean-ups to undo first (`Ctx::undo_batch`): one worker, one answer, so
-    /// the window stays busy until all of it is done (X15CON-1).
+    /// the window stays busy until all of it is done.
     fn run_undo(&self, cleans: Vec<Record>, direct: Vec<Item>, admin: Vec<(Job, Vec<Item>)>, words: &str) {
         if cleans.is_empty() && direct.is_empty() && admin.is_empty() {
             return;
@@ -2632,7 +2632,7 @@ impl App {
             let n = done.iter().filter(|d| d.status == Some(Status::Done)).count();
             self.toast(&format!("Done: {}. Every change is in the Journal.", if n == 1 { done.iter().find(|d| d.status == Some(Status::Done)).map(|d| d.item.change.words()).unwrap_or_default() } else { format!("{n} changes") }), ToastKind::Ok, None);
         }
-        // After the batch's own toast, as errors (10 s), one each (RSC-3: never evicted by a
+        // After the batch's own toast, as errors (10 s), one each (never evicted by a
         // note per item, never hidden behind the green "Done").
         for w in &warn {
             self.toast(w, ToastKind::Error, None);
@@ -2692,7 +2692,7 @@ impl App {
                 self.bg(move || ctx.recycle(key, name, files, hwnd));
             }
             Confirm::DeleteBackups => {
-                // RSC12-3: a backup left is said, with why and where, never a green count.
+                // A backup left is said, with why and where, never a green count.
                 let (list, guid) = {
                     let st = self.st.borrow();
                     (self.own_kept(&st), st.guid.clone())
@@ -2707,7 +2707,7 @@ impl App {
     }
 
     /// Delete these kept backups in the background and say how it went (`delete_kept`). A
-    /// dropped PC's records that no longer name a backup go too (RSC12-4: it was said as removed
+    /// dropped PC's records that no longer name a backup go too (it was said as removed
     /// once, when it was dropped).
     fn delete_due(&self, list: Vec<actions::Due>, guid: String, then: &'static str) {
         let local = self.svc.setup.paths.local_data.clone();
@@ -2789,7 +2789,7 @@ impl App {
 
     fn clean_state(&self, seq: u64, state: BrowserState, ended: bool) {
         // The job that ended the browser's processes set busy: it ends here, also when the dialog
-        // was cancelled meanwhile (X15RFAMBC-6: Cancel or Esc while "Ending the browser's
+        // was cancelled meanwhile (Cancel or Esc while "Ending the browser's
         // processes…" left the window busy until a restart).
         if ended {
             self.set_busy(false, "");
@@ -2854,7 +2854,7 @@ impl App {
         self.bg(move || ctx.clean(d));
     }
 
-    /// Not while a job runs (X15CON-10): a browser started on the profile being cleaned up would
+    /// Not while a job runs: a browser started on the profile being cleaned up would
     /// write its own settings back over the clean-up when it closes.
     fn clean_open_settings(&self) {
         if self.st.borrow().busy {
@@ -2925,7 +2925,7 @@ impl App {
         } else {
             format!("{} on this PC, newest first. Undo puts back what was there, only while it still holds what VibeScamCheck wrote.", text::count(recs.len(), "change", "changes"))
         };
-        // RSC11-2: when a kept backup goes, said where it is kept.
+        // When a kept backup goes, said where it is kept.
         if has_backups {
             note.push_str(&format!(" {} kept, as the way back. {}", text::count(kept_backups, "clean-up backup", "clean-up backups"), backup_goes(self.svc.setup.portable.is_some())));
         }
@@ -2945,7 +2945,7 @@ impl App {
         self.refresh_journal();
     }
 
-    /// A key in the journal's list (X15A11Y-2): `delta` rows down (up when negative; Home and End
+    /// A key in the journal's list: `delta` rows down (up when negative; Home and End
     /// send a big one), from the picked row, kept inside the list; with none picked, the first
     /// row (the last for End). The row now picked, as the list shows it; -1 for an empty list.
     fn journal_moved(&self, delta: i32) -> i32 {
@@ -3017,13 +3017,13 @@ impl App {
             let st = self.st.borrow();
             st.journal_sel.as_deref().and_then(|id| st.journal.get(id)).and_then(|r| if let Change::Clean(d) = &r.change { d.backup.clone() } else { None })
         };
-        // Where it is now, whatever letter the stick had when it was made (RSC11-1).
+        // Where it is now, whatever letter the stick had when it was made.
         if let Some(d) = dir.and_then(|d| cleaner::backup_here(&self.svc.setup.paths.local_data, &d)) {
             (self.svc.reveal)(&d);
         }
     }
 
-    /// This PC's kept backups as the window counts and offers them (RSC13-6): only those whose
+    /// This PC's kept backups as the window counts and offers them: only those whose
     /// recorded path is one VibeScamCheck makes (`cleaner::backup_here`), as the start-up list.
     /// A record naming any other path is never counted, offered or touched, and stays as it is.
     fn own_kept(&self, st: &State) -> Vec<actions::Due> {
@@ -3048,7 +3048,7 @@ impl App {
     pub fn key(&self, t: &str, _ctrl: bool, _shift: bool) -> bool {
         use slint::platform::Key;
         let k = |key: Key| t == SharedString::from(key).as_str();
-        // As the toolbar's Scan again: not while a scan runs (X15CON-14), or each key repeat
+        // As the toolbar's Scan again: not while a scan runs, or each key repeat
         // would start another full run.
         if k(Key::F5) {
             if self.st.borrow().scan.finished.is_some() {

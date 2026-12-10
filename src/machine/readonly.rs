@@ -52,7 +52,7 @@ pub const CODES: &[&str] = &["relative", "not_a_path", "device", "verbatim_share
 /// loaded, a signature (with the version resource), a Mark of the Web, a browser's file or folder.
 pub const READS: &[&str] = &["folder", "file", "shortcut", "signature", "stream", "browser_file", "browser_folder"];
 
-/// What a refusal says of the PC (SCAM3-N2-1), decided where the gate knows who refused (the
+/// What a refusal says of the PC, decided where the gate knows who refused (the
 /// path rule or the walk): only `Sign` and `Share` are findings of their own; the rest are
 /// neutral counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +60,7 @@ pub enum Class {
     /// A scam sign in itself where a program, a shortcut, a download or a profile folder should
     /// sit: a symbolic link (or any name surrogate but a judged junction), a junction that IS the
     /// item where a file should be, a junction whose target the walk refuses, a loop of junctions
-    /// (or more than 8 junctions and subst drives on one way: `too_deep`, N3-1), a stream, a name
+    /// (or more than 8 junctions and subst drives on one way: `too_deep`), a stream, a name
     /// Windows would change, a device path the path rule refuses (`\\.\`, GLOBALROOT spellings).
     Sign,
     /// Another machine: a share (`unknown_server`, `verbatim_share`, `server_form`) or a network
@@ -117,7 +117,7 @@ pub fn refused(code: &'static str) -> Gated {
 pub enum Gated {
     /// Open this very path in its place (the real gate's: the path its walk built).
     Open(PathBuf),
-    /// The item itself is a junction onto a local folder the walk judged (SCAM3-N2-2): a folder
+    /// The item itself is a junction onto a local folder the walk judged: a folder
     /// read (a moved Downloads, Desktop or Temp, a profile folder) reads at this path, its target;
     /// a read where a FILE should be is a scam sign (`link`).
     Junction(PathBuf),
@@ -126,8 +126,8 @@ pub enum Gated {
     /// point). A file there is read as any other; a folder there may refuse its listing, and that
     /// refusal is counted as not looked at (Windows would not let it), the neutral count.
     Blind(PathBuf),
-    /// Not there: the walk could not root it or found its first step missing (SCAM3-N-2), or found
-    /// a step missing inside a junction's target on the way (N3-3). Nothing is opened; the machine
+    /// Not there: the walk could not root it or found its first step missing, or found
+    /// a step missing inside a junction's target on the way. Nothing is opened; the machine
     /// inside is never asked.
     Absent,
     /// Not opened, for this code word (one of `CODES`), of this class.
@@ -220,7 +220,7 @@ struct Seen {
     items: Vec<Item>,
     keys: std::collections::HashSet<String>,
     counts: Counts,
-    /// Reads made at another place than the path as the scan had it (N3-2): the path, and where
+    /// Reads made at another place than the path as the scan had it: the path, and where
     /// it was read (a junction, a subst drive or a short name on the way), once per path.
     read_at: Vec<(PathBuf, PathBuf)>,
     read_keys: std::collections::HashSet<String>,
@@ -252,7 +252,7 @@ impl NotChecked {
         (s.items.clone(), s.counts.total)
     }
 
-    /// A read of `path` made at `at` (N3-2: the walked path, without its verbatim prefix), kept
+    /// A read of `path` made at `at` (the walked path, without its verbatim prefix), kept
     /// once per path, at most `ITEMS_KEPT`.
     pub fn add_read_at(&self, path: &Path, at: &Path) {
         let mut s = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -333,7 +333,7 @@ impl<M> ReadOnly<M> {
         }
     }
 
-    /// N3-2: a read the gate hands on at another place than the path as the scan had it (beyond
+    /// A read the gate hands on at another place than the path as the scan had it (beyond
     /// case and the verbatim prefix: a junction, a subst drive or a short name on the way) is kept,
     /// so a finding about that path can say where it was read.
     fn note_read_at(&self, path: &Path, at: &Path) {
@@ -419,7 +419,7 @@ impl<M: Pc> Pc for ReadOnly<M> {
     }
     fn exists(&self, path: &Path) -> bool {
         // Unsure is false (the scanner's rule): a path not opened is not there for it. A probe is
-        // never counted (SCAM3-N-5): the scanner asks it of every guess at an unquoted command
+        // never counted: the scanner asks it of every guess at an unquoted command
         // line's program and of arguments, which are no things on this PC.
         matches!((self.gate)(path), Gated::Open(p) | Gated::Blind(p) | Gated::Junction(p) if self.m.exists(&p))
     }
@@ -592,11 +592,11 @@ impl guard::Places for Offline {
 /// form (its drive and first folder were walked; nothing below the missing step can be opened, so
 /// the machine inside says "not there" in its own words), unless the missing step is inside a
 /// junction's target on the way (the walk that takes no junction refuses it as a link): that is
-/// `Absent` (N3-3), so the typed text is never handed on through a junction. Missing at step 0, which the walk also
+/// `Absent`, so the typed text is never handed on through a junction. Missing at step 0, which the walk also
 /// says when it cannot resolve the drive letter at all (a per-session drive pointed anywhere), is
-/// `Absent`: no engine open on a drive the walk could not root (SCAM3-N-2).
+/// `Absent`: no engine open on a drive the walk could not root.
 ///
-/// Junctions (SCAM3-N2-2): every walk judges a junction onto a local folder by its target
+/// Junctions: every walk judges a junction onto a local folder by its target
 /// (`WalkRules::junctions`), so a person's moved Downloads, Desktop or Temp, a moved profile or a
 /// junction anywhere on the way is read where it really is. What stays a scam sign: a symbolic link
 /// (or any other name surrogate) anywhere (`link`); a junction that IS the item, where a file should
@@ -626,7 +626,7 @@ fn strict_with(path: &Path, places: &dyn guard::Places) -> Gated {
         Ok(w) if !same_text(w.as_path(), c.as_path()) && item_is_link(&c) => Gated::Junction(w.as_path().to_path_buf()),
         Ok(w) => Gated::Open(w.as_path().to_path_buf()),
         // Missing below the first step: the item itself may be a junction whose target is gone.
-        // Missing inside a junction's target on the way (N3-3): "not there", never the typed text
+        // Missing inside a junction's target on the way: "not there", never the typed text
         // handed on (Windows would resolve it through that junction again, unjudged).
         Err(guard::WalkRefusal::Missing { at }) if at > 0 => {
             if item_is_link(&c) {
@@ -650,7 +650,7 @@ fn strict_with(path: &Path, places: &dyn guard::Places) -> Gated {
 /// tests and never set by the window (which does not use this machine).
 static CONNECTED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
-/// The command line's servers with a drive letter mapped to them (F13's accepted set), for good.
+/// The command line's servers with a drive letter mapped to them (the path rule's accepted set), for good.
 pub fn set_connected(servers: Vec<String>) {
     let _ = CONNECTED.set(servers);
 }
@@ -667,12 +667,12 @@ impl guard::Places for Known<'_> {
     }
 }
 
-/// The scan's gate (LOOSEN rows 15 and 16, the owner's direction of 2026-11-25: what the window
+/// The scan's gate (the owner's direction of 2026-11-25: what the window
 /// opens, the command line opens too, unless a third party could steer it there): `strict_gate`,
 /// with three of its refusals opened as the window opens them:
 ///
 /// - a share or a mapped network drive on a server this logon has a drive letter mapped to (the
-///   person's own NAS: F13's accepted set), handed on as checked: the guard cannot walk another
+///   person's own NAS: the path rule's accepted set), handed on as checked: the guard cannot walk another
 ///   machine's folders step by step, and Windows does not follow a link on a share to this PC's
 ///   disks or to another server unless the person allowed it. A share on any other server stays
 ///   refused (`unknown_server`), so a path someone planted never makes the command line contact

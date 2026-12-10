@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 /// Files over this are not read ("too large: not read").
 pub const MAX_FILE: u64 = 50 * 1024 * 1024;
 
-/// The most profiles read per browser (IN-VibeScamCheck-4): past them, the browser is read in
+/// The most profiles read per browser: past them, the browser is read in
 /// part (`BrowserRead::cut`), never whole.
 pub const MAX_PROFILES: usize = 64;
 
-/// The most extensions listed per profile, and the most notification sites read per profile
-/// (IN-VibeScamCheck-4): a planted Preferences, extensions.json or permissions.sqlite with more
+/// The most extensions listed per profile, and the most notification sites read per profile:
+/// a planted Preferences, extensions.json or permissions.sqlite with more
 /// is read in part (`ProfileRead::cut`), never whole. Each extension may cost two file reads, so
 /// the first cap also bounds those.
 pub const MAX_EXTENSIONS: usize = 512;
@@ -32,11 +32,11 @@ pub fn cut_words(max: usize, what: &str) -> String {
     format!("more than {max} {what}: the first {max} are listed")
 }
 
-/// An extension's own file (`manifest.json`, `messages.json`) over this is not read
-/// (RSC9-2): real ones are a few KB.
+/// An extension's own file (`manifest.json`, `messages.json`) over this is not read:
+/// real ones are a few KB.
 pub const EXT_FILE: u64 = 1024 * 1024;
 /// The most bytes of extension files read and parsed in one scan, every browser and profile
-/// together (RSC9-2): the count caps bound the entries, this bounds the work per entry.
+/// together: the count caps bound the entries, this bounds the work per entry.
 pub const EXT_BUDGET: u64 = 32 * 1024 * 1024;
 
 /// What a profile whose extension files the budget refused reads as (read in part).
@@ -45,10 +45,10 @@ pub fn budget_words() -> String {
 }
 
 /// The longest name or message kept of an extension's files, and the longest message key looked
-/// up (RSC10-2): real ones are a few dozen characters.
+/// up: real ones are a few dozen characters.
 pub const EXT_TEXT: usize = 256;
 
-/// What a scan keeps of an extension's `manifest.json` (RSC10-2): its name, sorted out once.
+/// What a scan keeps of an extension's `manifest.json`: its name, sorted out once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtName {
     /// Its own name, cleaned (`clean_max` 200; empty: it has none).
@@ -73,7 +73,7 @@ impl ExtName {
     }
 }
 
-/// What a scan keeps of a `messages.json` (RSC10-2): each key (lower-case, as Chromium compares
+/// What a scan keeps of a `messages.json`: each key (lower-case, as Chromium compares
 /// them) to its message, cleaned; the first of keys that differ in case only.
 pub type ExtMessages = std::collections::HashMap<String, Option<String>>;
 
@@ -88,13 +88,13 @@ fn messages_of(v: &serde_json::Value) -> ExtMessages {
 }
 
 /// One extension file as a scan has it: read (what it keeps of it, shared: None when it is not
-/// there or not read), or refused by the budget (RSC10-3: every lookup it answers counts).
+/// there or not read), or refused by the budget (every lookup it answers counts).
 enum Got<T> {
     Read(Option<std::rc::Rc<T>>),
     Refused,
 }
 
-/// The extension files of one scan (RSC9-2, RSC10-2): each read and parsed at most once (by its
+/// The extension files of one scan: each read and parsed at most once (by its
 /// path, case-blind), none over `EXT_FILE`, all of them together at most `EXT_BUDGET`. Only what
 /// is looked up is kept (`ExtName`, `ExtMessages`), shared, so a later lookup of the same file
 /// costs the same whatever its size. A read the budget refuses is counted (`refused`) at every
@@ -188,7 +188,7 @@ impl ExtFiles {
 /// What a browser file on a share that did not answer in time reads as.
 pub const SHARE_SLOW: &str = "on a share that did not answer within 3 s";
 
-/// SCAMCHECK-10: the browsers' own files are read with plain file I/O, so they get the bound
+/// The browsers' own files are read with plain file I/O, so they get the bound
 /// every `Machine` read has (`machine::sys::bounded`): at most 3 s wherever the file is, local
 /// or on a share, then `timeout` (a profile on a dead share, or held by another program, must
 /// not hold the browsers' worker for minutes).
@@ -196,14 +196,14 @@ pub(crate) fn guard<T: Send + 'static>(p: &Path, timeout: T, f: impl FnOnce() ->
     crate::machine::sys::bounded("browser", p, |_| timeout, f)
 }
 
-/// A full path on a drive of this PC (IN-VibeScamCheck-10, RSC9-6): `X:\` then plain names
+/// A full path on a drive of this PC: `X:\` then plain names
 /// only (no `.` or `..`), on a drive that is not a network drive. Never a share (UNC), a device
 /// or `\\?\` path, a rooted path without a drive, or a drive-relative one.
 pub fn local_path(p: &Path) -> bool {
     far(p).is_none()
 }
 
-/// Why a path is not a full path on a drive of this PC (RSC10-6), said only as far as it is
+/// Why a path is not a full path on a drive of this PC, said only as far as it is
 /// known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Far {
@@ -401,7 +401,7 @@ impl Kind {
 /// The browser's program: its App Paths registration (the user's, then the machine's), else its
 /// usual install folders; None when none of them is there. Only a program verified as the
 /// browser (`verified`) is ever taken: HKCU's App Paths and %LOCALAPPDATA% are the user's to
-/// write, so a file named there is started only when it is the browser (IN-VibeScamCheck-9).
+/// write, so a file named there is started only when it is the browser.
 pub fn exe_path(m: &dyn crate::machine::Machine, kind: Kind) -> Option<PathBuf> {
     use crate::autostart::Hive;
     let f = m.folders();
@@ -517,8 +517,8 @@ pub struct Profile {
     pub display: String,
     pub email: Option<String>,
     pub read: Result<ProfileRead, String>,
-    /// Its folder is not on a drive of this PC (`far`, RSC9-6: Firefox's `Path=`), and which way
-    /// (RSC10-6): not read, never cleaned, a finding to check by hand.
+    /// Its folder is not on a drive of this PC (`far`: Firefox's `Path=`), and which way:
+    /// not read, never cleaned, a finding to check by hand.
     pub far: Option<Far>,
 }
 
@@ -552,7 +552,7 @@ pub struct BrowserRead {
 /// Every browser that has a data folder for this user.
 pub fn read_all(local: Option<&Path>, roaming: Option<&Path>, now: i64, scratch: &Path) -> Vec<BrowserRead> {
     let mut out = Vec::new();
-    // One budget for every Chromium profile's extension files (RSC9-2).
+    // One budget for every Chromium profile's extension files.
     let files = ExtFiles::scan();
     for k in Kind::ALL {
         let base = match k {
@@ -654,7 +654,7 @@ pub fn gate_dir(p: &Path) -> Result<PathBuf, String> {
 }
 
 /// A read on a thread with no gate set: the window's (as it always read), but in the command line
-/// (`machine::readonly::companion`) a refusal, never a silent ungated read (SCAM3-N-7), and a bug
+/// (`machine::readonly::companion`) a refusal, never a silent ungated read, and a bug
 /// a debug build stops at.
 fn ungated(p: &Path) -> Result<PathBuf, String> {
     let companion = crate::machine::readonly::companion();

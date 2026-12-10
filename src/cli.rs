@@ -10,11 +10,11 @@
 //! recover, keep, backups), at window parity (the owner's direction of 2026-11-25); what needs
 //! administrator rights is done there only when the shell is already elevated, never by asking.
 //!
-//! What it does not do, said first in help (F4): it does not judge links, e-mails, messages or
+//! What it does not do, said first in help: it does not judge links, e-mails, messages or
 //! files handed to it, and it changes only what the window's own actions change on a finding a
 //! fresh scan names.
 //!
-//! Private data is withheld BEFORE the findings are built (F10, `Masker`): the scan's look is
+//! Private data is withheld BEFORE the findings are built (`Masker`): the scan's look is
 //! copied with every command line made its shape (`cli_mask`, the family's default-deny masker;
 //! with `--private` as written with only its secrets hidden, `cli_mask::mask_secrets` judging the
 //! text as read and only its output cleaned), the
@@ -537,7 +537,7 @@ impl Services {
         // and signer checks read a file's company through its open handle (the window never says so).
         readonly::set_companion();
         // The servers this logon has a drive letter mapped to (Windows' local table, no packet
-        // sent): the scan's gate opens paths on them as the window does (F13's accepted set).
+        // sent): the scan's gate opens paths on them as the window does (the path rule's accepted set).
         readonly::set_connected(guard::session_servers());
         let seen = Arc::new(NotChecked::default());
         let (machine, writer) = real_machines(&seen);
@@ -982,8 +982,8 @@ fn own_folders(svc: &Services) -> (Vec<PathBuf>, Vec<PathBuf>) {
 /// and not on a server this logon has a drive letter mapped to; nothing there is opened.
 ///
 /// A data folder on such a server (a profile kept on the office NAS) lets the commands go on (the
-/// owner's direction of 2026-11-25, LOOSEN row 16): the server is the person's own, told by text
-/// and Windows' local tables before anything is opened (F13), and a server that is not connected
+/// owner's direction of 2026-11-25): the server is the person's own, told by text
+/// and Windows' local tables before anything is opened, and a server that is not connected
 /// stays refused (a redirect someone planted never makes the command line contact a machine).
 /// Each own file there then answers as the shared guard answers for a share: its folder walk does
 /// not walk another machine's folders (`network`), so a scan says the window's files could not be
@@ -1133,7 +1133,7 @@ fn tech_line(svc: &Services) -> Option<String> {
     }
 }
 
-// ---------- withholding, before the findings are built (F10) ----------
+// ---------- withholding, before the findings are built ----------
 
 /// The profile folders Windows shares between accounts: kept in paths.
 const SHARED_PROFILES: [&str; 4] = ["public", "default", "default user", "all users"];
@@ -1575,7 +1575,7 @@ impl Masker {
         self.text(t)
     }
 
-    /// A URL as the scan may show it (F10: URL paths are host only): its scheme and host (with its
+    /// A URL as the scan may show it (URL paths are host only): its scheme and host (with its
     /// port), the rest one mark; with `--private` its path too. Never its user part, query or
     /// fragment. A text with no `://` is masked as a text (a local path).
     fn url(&self, u: &str) -> String {
@@ -2211,7 +2211,7 @@ fn actions_json(offers: &[Action]) -> (Vec<J>, usize) {
 /// A finding as data: every text masked once more on the way out (the masked look made it already;
 /// this is the second net) and cut at its cap.
 fn finding_json(f: &Finding, mk: &Masker, svc: &Services, linked: &HashMap<String, &'static str>, read_at: &HashMap<String, String>) -> J {
-    // N3-2: each of the finding's own files the gate read at another place (a junction on the
+    // Each of the finding's own files the gate read at another place (a junction on the
     // way) says where, as one more fact (`READ_AT`), linked by the file's path (`shown_key`),
     // never by the finding's text.
     let mut all: Vec<(String, String)> = f.facts.clone();
@@ -2293,7 +2293,7 @@ fn verdict_json(b: &Built, mk: &Masker) -> Vec<J> {
     v
 }
 
-/// The scan's summary in VibeScamCheck's own words (F3): counts and categories; the only names
+/// The scan's summary in VibeScamCheck's own words: counts and categories; the only names
 /// are remote-access tools of its own list and a new administrator account's (cleaned, cut).
 fn scan_summary(b: &Built, list: &List, days: i64, (recent_sites, earlier_sites): (usize, usize), new_admins: &[String], redirected: usize) -> String {
     // The command line's own findings of refused reads (`redirected_findings`) are worth a look too.
@@ -2374,7 +2374,7 @@ fn neutral_sentences(access: u64, cloud: u64, drive: u64) -> String {
 
 /// A refused path as the findings show their files (`kept::FilePrint::path`: masked, cleaned),
 /// lower case: the key a refusal is linked to a finding by.
-/// The label of the fact a finding gets for one of its files read at another place (N3-2).
+/// The label of the fact a finding gets for one of its files read at another place.
 const READ_AT: &str = "Read at";
 
 fn shown_key(mk: &Masker, p: &Path) -> String {
@@ -2384,7 +2384,7 @@ fn shown_key(mk: &Masker, p: &Path) -> String {
 /// The gate's word when a finding is about something the command line did not look at: one of its
 /// own files (`print.files`, every file it names) is, whole and case-blind, a path the gates
 /// refused (`linked`, by `shown_key`). Never found by reading the finding's text, which holds
-/// outside text (SCAM3-N-4).
+/// outside text.
 fn not_checked_of(f: &Finding, linked: &HashMap<String, &'static str>) -> Option<&'static str> {
     f.print.files.iter().find_map(|fp| linked.get(&fp.path.to_lowercase()).copied())
 }
@@ -2451,8 +2451,8 @@ fn redirected_findings(refused: &[readonly::Item], mk: &Masker, taken: &std::col
 }
 
 /// The person's folders the scan reads that a junction moved to another place on this PC
-/// (`readonly::moved_by_junction`): read at the target, said once here, neutrally, never a finding
-/// (SCAM3-N2-2).
+/// (`readonly::moved_by_junction`): read at the target, said once here, neutrally, never a
+/// finding.
 fn moved_folders(m: &dyn Machine) -> Vec<J> {
     let f = m.folders();
     let roots = [("downloads", f.downloads), ("desktop", f.desktop), ("temp", f.temp), ("local_appdata", f.local_appdata), ("appdata", f.appdata), ("startup", m.startup_folder(false)), ("common_startup", m.startup_folder(true))];
@@ -2463,8 +2463,8 @@ fn moved_folders(m: &dyn Machine) -> Vec<J> {
 fn scan_json(j: &Judged, svc: &Services, files: &WindowFiles, a: &ScanArgs, now: i64, took_ms: Option<u64>) -> J {
     let b = &j.built;
     let mk = &j.mk;
-    // What the gates refused, linked to the findings by their own files (SCAM3-N-4); the scam signs
-    // among them that belong to no finding are findings of their own (SCAM3-N-5).
+    // What the gates refused, linked to the findings by their own files; the scam signs
+    // among them that belong to no finding are findings of their own.
     let (refused, refused_total) = svc.not_checked.items();
     let by = svc.not_checked.counts();
     let signals = by.signs;
@@ -2472,7 +2472,7 @@ fn scan_json(j: &Judged, svc: &Services, files: &WindowFiles, a: &ScanArgs, now:
     for i in &refused {
         linked.entry(shown_key(mk, &i.path)).or_insert(i.reason);
     }
-    // Where a file was really read when that is another place (N3-2), by the same key.
+    // Where a file was really read when that is another place, by the same key.
     let read_at: HashMap<String, String> = svc.not_checked.reads_at().into_iter().map(|(p, at)| (shown_key(mk, &p), at.to_string_lossy().into_owned())).collect();
     let taken: std::collections::HashSet<String> = b.findings.iter().flat_map(|f| f.print.files.iter().map(|fp| fp.path.to_lowercase())).collect();
     let extra = redirected_findings(&refused, mk, &taken);
@@ -3337,7 +3337,7 @@ fn not_run_file(p: &Path) -> Failure {
 }
 
 /// A run whose copy is gone (killed, or ended by a crash the panic hook could not mark), settled
-/// (F22, `cli_runs::settle`: only once no copy holds the run's lock): its file rewritten from its
+/// (`cli_runs::settle`: only once no copy holds the run's lock): its file rewritten from its
 /// own typed fields with state failed and error io `ended_unfinished`. None when it could not be.
 fn settle_dead(cfg: &cli_runs::Config, host: &RunHost, id: &str) -> Option<cli_runs::Settle> {
     let rewrite = |rf: &cli_runs::RunFile| -> cli_runs::Settled {

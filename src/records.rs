@@ -13,19 +13,19 @@
 //! A record holds the change as the helper made it and the helper's own reading of the entry
 //! right after it (`read_after`: which entry it is and all of what it runs, `actions::Read`), the
 //! binding its Undo needs; the request's word is never taken for it. Only a change that read back
-//! as done is recorded (RB9-1), and only while the entry is still the one the change was bound to
-//! (RB9-5). An undo of a switch or a service is then bound to that reading by its direction
+//! as done is recorded, and only while the entry is still the one the change was bound to.
+//! An undo of a switch or a service is then bound to that reading by its direction
 //! (`actions::undo_of`), and only such an undo may lift the Windows-own task lock
 //! (`actions::undo`, `switch::undo`).
 //!
-//! A record is good for one undo and for 30 days (Ted's call, 2026-10-27, RU-1): once its undo is
+//! A record is good for one undo and for 30 days (Ted's call, 2026-10-27): once its undo is
 //! done the helper closes it in the same elevated step (`close`: marked used, or deleted when that
-//! fails, RSC-2), and a used or expired record is refused. Expired records are pruned (on sight,
+//! fails), and a used or expired record is refused. Expired records are pruned (on sight,
 //! and with the oldest past `KEEP` at every new record); a used one stays as the "undone already"
 //! answer until it expires. A record stamped more than `SKEW` ahead of the clock (the clock set
 //! back after the change) is refused in its own words (`AHEAD`) and kept, never deleted or pruned
 //! for it: it is good again once the clock has caught up, and ages from its stamp (VibeBoot's
-//! RB10-4 rule, its a459d36). A record made before the helper kept
+//! rule). A record made before the helper kept
 //! its reading still decodes (its switch bound to `switch::UNBOUND`), is refused in words
 //! (`OLD_RECORD`) and pruned like any other.
 //!
@@ -46,13 +46,13 @@ pub const KEY: &str = r"SOFTWARE\VibeScamCheck";
 pub const KEEP: usize = 500;
 /// The largest record read back (a policy's data is at most 2 048 units).
 pub const MAX_BYTES: usize = 64 * 1024;
-/// A record's life: 30 days from the change (RU-1).
+/// A record's life: 30 days from the change.
 pub const MAX_AGE: i64 = 30 * 24 * 60 * 60;
 /// How far ahead of the clock a record may be stamped and still be good (a clock set back a
-/// little). One further ahead is refused until the clock catches up (RSC-5; VibeBoot's RB9-5 and
-/// RB10-4 rule).
+/// little). One further ahead is refused until the clock catches up (the same rule as
+/// VibeBoot's).
 pub const SKEW: i64 = 24 * 60 * 60;
-/// The journal's `seal` when the helper made the change but could not keep its record (RU-3).
+/// The journal's `seal` when the helper made the change but could not keep its record.
 pub const UNKEPT: &str = "unkept";
 
 pub const NOT_RECORDED: &str = "the helper has no record of that change on this PC (it was made on another PC, or its record is gone), so it cannot undo it as administrator";
@@ -60,14 +60,14 @@ pub const USED: &str = "the helper's record says that change was undone already,
 pub const EXPIRED: &str = "the helper's record of that change is more than 30 days old (records last 30 days), so it cannot undo it as administrator";
 pub const AHEAD: &str = "the helper's record of that change is dated more than a day after this PC's clock (the clock was set back), so it cannot undo it as administrator until the clock is right";
 /// Said in the app, with no prompt, when the journal's record of an admin change is past the
-/// helper's record's life (RSC-1): the helper would refuse it after the prompt.
+/// helper's record's life: the helper would refuse it after the prompt.
 pub const EXPIRED_IN_APP: &str = "the change is more than 30 days old, and the helper's records of its changes last 30 days, so it cannot be undone as administrator (Task Manager's Startup tab, Task Scheduler or Services can switch it back on)";
 /// Said in the app, with no prompt, when the journal's record of an admin change is dated more
 /// than `SKEW` after the clock: the helper would refuse it (`AHEAD`) after the prompt.
 pub const AHEAD_IN_APP: &str = "the change is dated more than a day after this PC's clock (the clock was set back), so it cannot be undone as administrator until the clock is right";
 pub const OLD_RECORD: &str = "the helper's record of that change was made by an earlier VibeScamCheck that did not keep which entry it was, so it cannot undo it as administrator";
 /// Why the helper keeps no record of a change it made: the entry read right after it is not the
-/// one the change was bound to (RB9-5).
+/// one the change was bound to.
 pub const REPLACED: &str = "right after the change the entry read as another one";
 pub const NOT_AS_RECORDED: &str = "that undo is not what the helper recorded (the journal was changed since?): nothing was changed";
 pub const NO_RECORDS: &str = "the helper's own undo records (HKLM\\SOFTWARE\\VibeScamCheck) could not be read or trusted";
@@ -76,13 +76,13 @@ pub const NO_SEAL: &str = "the helper kept no record of this change (it was made
 /// Said in the app when the helper made the change but could not keep its record then (no prompt).
 pub const NOT_KEPT: &str = "the helper could not keep its record of this change when it was made, so it cannot undo it as administrator";
 
-/// Said at the time, in one note for a whole batch (RSC-3), when the helper made changes but
-/// could not keep their records (RU-3): `(name, why)` each. None when there are none.
+/// Said at the time, in one note for a whole batch, when the helper made changes but
+/// could not keep their records: `(name, why)` each. None when there are none.
 pub fn unkept_note(unkept: &[(String, String)]) -> Option<String> {
     gathered(unkept, |n, why| format!("{n}: done, but the helper could not keep its record of it ({why}), so this change cannot be undone as administrator."), |n, why| format!("{n} changes: done, but the helper could not keep their records ({why}), so they cannot be undone as administrator"))
 }
 
-/// Said at the time, in one note (RSC-2), when an undo was done but the helper could neither mark
+/// Said at the time, in one note, when an undo was done but the helper could neither mark
 /// its record used nor delete it: `(name, why)` each.
 pub fn unclosed_note(unclosed: &[(String, String)]) -> Option<String> {
     gathered(unclosed, |n, why| format!("{n}: undone, but the helper could not close its record of the change ({why}): it stays good for one more undo as administrator, while the entry is as it recorded."), |n, why| format!("{n} undos: done, but the helper could not close their records ({why}): each stays good for one more undo as administrator, while its entry is as it recorded"))
@@ -112,7 +112,7 @@ pub struct Record {
     /// Unix seconds when it was recorded (the oldest go first).
     pub at: i64,
     pub change: Change,
-    /// Unix seconds when its undo was done: used, never again (RU-1).
+    /// Unix seconds when its undo was done: used, never again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<i64>,
     /// The helper's own reading of the entry right after the change (`read_after`), which the
@@ -132,7 +132,7 @@ pub fn expired(at: i64, now: i64) -> bool {
 }
 
 /// A record made at `at` is stamped more than `SKEW` ahead of `now`: the clock was set back after
-/// the change. Refused, never deleted for it (VibeBoot's RB10-4).
+/// the change. Refused, never deleted for it.
 pub fn ahead(at: i64, now: i64) -> bool {
     at.saturating_sub(now) > SKEW
 }
@@ -185,7 +185,7 @@ pub fn as_made(c: &Change, found: Option<ServiceFound>) -> Change {
 
 /// What the helper reads of the entry right after a change it made (done): its own reading, which
 /// the change's Undo is bound to (never the request's word). It must still be the entry the
-/// change was bound to (RB9-5: one replaced in between is not recorded). None for a change of
+/// change was bound to (one replaced in between is not recorded). None for a change of
 /// another kind (a policy: its data is its record). Err: no record, and why. A forward switch is
 /// always a switch-off (`helper::Seal::fits`), so it is read as one.
 pub fn read_after(m: &dyn Machine, c: &Change) -> Result<Option<Read>, String> {
@@ -214,7 +214,7 @@ pub fn record(m: &dyn Machine, id: &Id, c: &Change, found: Option<ServiceFound>)
     m.undo_record_put(&hex(id), &encode(&Record { at: now(), change: as_made(c, found), used: None, read }))
 }
 
-/// Mark the record under `id` used once its undo is done (RU-1).
+/// Mark the record under `id` used once its undo is done.
 pub fn mark_used(m: &dyn Machine, id: &Id) -> Result<(), String> {
     let mut r = m.undo_record_get(&hex(id))?.and_then(|b| decode(&b)).ok_or("the record is gone")?;
     r.used = Some(now());
@@ -222,7 +222,7 @@ pub fn mark_used(m: &dyn Machine, id: &Id) -> Result<(), String> {
 }
 
 /// Close the record under `id` once its undo is done: marked used (the "undone already" answer
-/// for a second try), else deleted (RSC-2: a record left good would let a rewritten journal aim
+/// for a second try), else deleted (a record left good would let a rewritten journal aim
 /// at it once more; with it gone the answer is `NOT_RECORDED`). Err: neither could be done, why
 /// (said with the undo's result).
 pub fn close(m: &dyn Machine, id: &Id) -> Result<(), String> {

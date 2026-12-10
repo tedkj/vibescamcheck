@@ -2,7 +2,7 @@
 //! uninstall|recycle|clean <key>...`, then `apply <plan id>`), the Journal's Undo (`undo <batch> |
 //! --record <id>`), the start-up settling of a change left pending (`recover`), Keep on this PC
 //! (`keep <key>... [--off]`) and the Journal's Delete backups (`backups [--delete]`). The family's
-//! contract 2 and its writer rules (F17, F19-F22), at window parity (the owner's direction of
+//! contract 2 and its writer rules, at window parity (the owner's direction of
 //! 2026-11-25: what the person can do in the window, the companion can do, the way the window
 //! does it):
 //!
@@ -415,7 +415,7 @@ fn journal_damaged() -> Failure {
     Failure::refused("The journal cannot be read as one, so nothing was changed: the window repairs it.", "journal_damaged")
 }
 
-/// The journal could not take the batch's pending records (F17): nothing was changed.
+/// The journal could not take the batch's pending records: nothing was changed.
 fn journal_refusal(r: store_lock::Refused<&'static str>) -> Failure {
     match r {
         store_lock::Refused::Busy | store_lock::Refused::Declined(_) => Failure::new("busy", "The journal is held by VibeScamCheck's window or another VibeScamCheck program, so nothing was changed; try again."),
@@ -456,7 +456,7 @@ fn orphans(j: &Journal, guid: &str, m: &dyn Machine, local: &Path) -> Vec<Record
     })
 }
 
-/// The first step of `plan`, `apply`, `undo`, `keep` and `recover` (F22): this PC's pending
+/// The first step of `plan`, `apply`, `undo`, `keep` and `recover`: this PC's pending
 /// records whose program has ended are settled by what is there now, in their own write of the
 /// journal (only when there is one to settle), and the journal is read again, so every rule after
 /// this judges the settled journal. Ok: the records settled, and the journal as it is now (None:
@@ -479,13 +479,13 @@ struct Batch<'a> {
 }
 
 impl Batch<'_> {
-    /// Its `n`-th record (from 1: `<batch>-NN`), pending, owned by this process (F17, F26).
+    /// Its `n`-th record (from 1: `<batch>-NN`), pending, owned by this process.
     fn record(&self, n: usize, key: &str, name: &str, change: Change, read: Option<actions::Read>, undo_of: Option<String>) -> Record {
         Record { id: format!("{}-{n:02}", self.id), time: self.now_s, pc: self.guid.to_string(), session: self.id.to_string(), key: key.to_string(), name: name.to_string(), change, status: Status::Pending, undo_of, settled: None, seal: None, read, owner: Owner::me() }
     }
 }
 
-/// The batch's pending records in ONE write of the journal (F17), on disk before this returns.
+/// The batch's pending records in ONE write of the journal, on disk before this returns.
 fn write_pending(svc: &Services, batch: &str, recs: &[Record]) -> Result<(), Failure> {
     store_lock::update_locked::<Journal, (), &'static str>(&journal_path(svc), store_lock::COMPANION_WAIT, STATE_CAP, |j| {
         // A batch id is fresh (time and 32 random bits); one met again is refused, never merged.
@@ -1572,7 +1572,7 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
             }
         }
         Item::Recycle { path, procs, ident, size, created } => {
-            // The very file the scan saw (SCAMCHECK-10): by its identity once the signer read it,
+            // The very file the scan saw: by its identity once the signer read it,
             // else by the listing's size and creation; then its processes, then the move.
             match w.stat(path) {
                 Ok(Some(st)) if !st.dir => {

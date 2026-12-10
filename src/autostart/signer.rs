@@ -110,7 +110,7 @@ pub fn check(path: &std::path::Path) -> (SignInfo, Option<FileKey>) {
     (SignInfo { signer, company }, key)
 }
 
-/// `check`, as the command line takes it (SCAM3-N-3): the file opened by the path its gate walked,
+/// `check`, as the command line takes it: the file opened by the path its gate walked,
 /// verified through that handle, and its CompanyName read from its own version resource through
 /// the same handle (`machine::version::company_name`), never by `GetFileVersionInfoW` on the path
 /// (which may load a `.mui` from a folder beside the file that nobody judged). A file that is not
@@ -177,7 +177,7 @@ pub fn checker() -> fn(&std::path::Path) -> (SignInfo, Option<FileKey>) {
 
 /// How many bytes of a value `VerQueryValueW` points at (`at`, `len` bytes) lie inside the
 /// version buffer it was asked of (`buf` bytes from `start`): never a read past it, whatever
-/// the resource says (IN-VibeBoot-5). 0 when it points outside.
+/// the resource says. 0 when it points outside.
 pub fn within(start: usize, buf: usize, at: usize, len: usize) -> usize {
     match at.checked_sub(start) {
         Some(off) if off < buf => len.min(buf - off),
@@ -187,7 +187,7 @@ pub fn within(start: usize, buf: usize, at: usize, len: usize) -> usize {
 
 /// The UTF-16 units of the value `VerQueryValueW` points at (`p`, `len` bytes), read only as far
 /// as it lies inside the version buffer `buf` it was asked of (`within`), and read byte by byte:
-/// a `Vec<u8>` is only 1-aligned, so a `&[u16]` carved from it would be undefined (FA10).
+/// a `Vec<u8>` is only 1-aligned, so a `&[u16]` carved from it would be undefined.
 pub fn units_at(buf: &[u8], p: *const u8, len: usize) -> Vec<u16> {
     let bytes = within(buf.as_ptr() as usize, buf.len(), p as usize, len);
     if bytes == 0 {
@@ -199,7 +199,7 @@ pub fn units_at(buf: &[u8], p: *const u8, len: usize) -> Vec<u16> {
 
 /// The Translation list `VerQueryValueW` points at (`p`, `n` bytes) as (language, code page)
 /// pairs, read only as far as it lies inside the version buffer `buf` it was asked of
-/// (IN-VibeBoot-5; `sys::company`'s own call, tested on its own since RIN1-14).
+/// (`sys::company`'s own call, tested on its own).
 pub fn translations(buf: &[u8], p: *const u8, n: usize) -> Vec<(u16, u16)> {
     units_at(buf, p, n).as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect()
 }

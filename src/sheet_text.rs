@@ -1,7 +1,7 @@
 //! Every word of the findings sheet, in one table. `{0}`, `{1}` … are filled in by `sheet.rs`.
 //! The app is English only (Ted, 2026-11-04). The verdict's parts (`v_…`) are written here once
 //! for every surface: the window's summary and the sheet both take them
-//! (`findings::verdict_parts`, RSC4-1).
+//! (`findings::verdict_parts`).
 
 /// (key, text).
 pub const TEXT: &[(&str, &str)] = &[
@@ -33,18 +33,18 @@ pub const TEXT: &[(&str, &str)] = &[
     ("v_not_complete", "The check is not complete: {0}"),
     ("v_part_one", "{0} was read only in part"),
     ("v_part_many", "{0} were read only in part"),
-    // RSC5-1: services the service manager's list leaves out (not Windows' own hidden ones).
+    // Services the service manager's list leaves out (not Windows' own hidden ones).
     ("v_unlisted_one", "The service “{0}” is not visible to this account"),
     ("v_unlisted_many", "{0} services are not visible to this account: {1}"),
     ("v_more", "and {0} more"),
-    // RSC5-7: a sheet made before every place answered.
+    // A sheet made before every place answered.
     ("v_scanning", "The check had not finished when this sheet was made"),
-    // RSC4-3: the quiet last part of every scan without administrator rights. Ted may reword it.
-    // RSC5-5, RSC6-4: no "full scan" here: the to-do list's Windows Security scan (`todo_scan`)
+    // The quiet last part of every scan without administrator rights. Ted may reword it.
+    // No "full scan" here: the to-do list's Windows Security scan (`todo_scan`)
     // is the only "full scan" on the sheet.
     // The same non-admin clause for Windows' own hidden services whose key Windows denies to this
     // account by design (`ZTHELPER`): named, neutral, never quiet. "Full scan" is left out here
-    // too (RSC6-4); the window's note says it.
+    // too; the window's note says it.
     ("v_partly_one", "1 Windows service could not be fully checked without administrator rights: {0}. With administrator rights, VibeScamCheck checks it too"),
     ("v_partly_many", "{0} Windows services could not be fully checked without administrator rights: {1}. With administrator rights, VibeScamCheck checks them too"),
     ("v_tasks_as_seen","Scheduled tasks as this account sees them: with administrator rights, VibeScamCheck reads the hidden ones too"),
@@ -134,14 +134,14 @@ pub const TEXT: &[(&str, &str)] = &[
     ("g_added_one", "Added in the last day"),
     ("g_system", "System"),
     ("g_kept", "Kept on this PC"),
-    // ---- when a kept clean-up backup goes (RSC11-2, Ted's rule 2026-10-29; RSC12-1: asked about
+    // ---- when a kept clean-up backup goes (Ted's rule 2026-10-29; asked about
     // at start, never deleted silently): written here once, the window takes it too ----
     ("backup_goes", "A kept backup is deleted when you delete it in the Journal on the PC it was made on, or when you choose Delete when VibeScamCheck asks, from the first start after it is 30 days old and the stick has been used on 3 other PCs since (or after the PC it was made on is no longer one of the 100 the stick was used on most recently)."),
     ("backup_goes_here", "A kept backup is deleted when you delete it in the Journal, or when you choose Delete when VibeScamCheck asks, from the first start after it is 30 days old."),
 ];
 
-/// The customer sheet's sentence when a clean-up's backup of this PC is kept on the stick
-/// (RSC12-2).
+/// The customer sheet's sentence when a clean-up's backup of this PC is kept on the
+/// stick.
 pub const BACKUP_KEPT: &str = "A copy of this PC's browser data (the signed-in account and sites visited) is kept on the technician's stick as the way back, until the technician deletes it; VibeScamCheck asks for that once the copy is 30 days old and the stick has been used on 3 other PCs, or once it has been used on 100 other PCs, if that comes first.";
 
 /// The text for `key` ("?" when nobody wrote it: a test forbids that).

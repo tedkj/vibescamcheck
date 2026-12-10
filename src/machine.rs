@@ -112,7 +112,7 @@ pub const NOT_THIS_PROFILE: &str = "the command line may not change this browser
 
 /// The most subkeys one listing hands over (`reg_subkeys`).
 pub const MAX_SUBKEYS: usize = 20_000;
-/// Why a listing past `MAX_SUBKEYS` is an error: cut short, never handed over as whole (RSC6-2).
+/// Why a listing past `MAX_SUBKEYS` is an error: cut short, never handed over as whole.
 pub const SUBKEYS_CUT: &str = "more than 20 000 subkeys: the list was cut short";
 
 /// One answer of a subkey listing, by index (`subkeys_from`).
@@ -127,7 +127,7 @@ pub enum SubKey {
 
 /// A whole subkey listing from its answers by index (`RegEnumKeyExW`, or the fake's list): past
 /// `MAX_SUBKEYS`, or with a name that could not be read, an error, never a list cut short
-/// handed over as whole (RSC6-2).
+/// handed over as whole.
 pub fn subkeys_from(mut next: impl FnMut(u32) -> SubKey) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for i in 0..=MAX_SUBKEYS as u32 {
@@ -170,11 +170,11 @@ pub trait Machine: Pc {
     fn windows_dir(&self) -> Option<PathBuf>;
     /// A file's signer (the scanner's check) and the `OriginalFilename` of its own version
     /// resource (the file itself, never its `.mui`, so its signature covers it; None without
-    /// one), both of one file (RSC9-7): the file is held open while it is checked, the check must
+    /// one), both of one file: the file is held open while it is checked, the check must
     /// be of that same file unchanged, and the name is read through the held handle.
     fn sign_named(&self, path: &Path) -> (crate::autostart::Signer, Option<String>);
     /// This process runs elevated (its token's TokenElevation): a key Windows denies only to an
-    /// account without administrator rights is then no denial by design (RSC8-2).
+    /// account without administrator rights is then no denial by design.
     fn elevated(&self) -> bool;
     /// Move one file to the Recycle Bin (`IFileOperation`), the window as owner.
     fn recycle(&self, path: &Path, hwnd: isize) -> Result<(), String>;
@@ -216,9 +216,9 @@ pub trait Machine: Pc {
     /// One record's bytes; None when there is none. Err: the records could not be read or are
     /// not trusted (unknown, never "none").
     fn undo_record_get(&self, id: &str) -> Result<Option<Vec<u8>>, String>;
-    /// Rewrite a record that is there (marked used, RU-1); one that is not there is an error.
+    /// Rewrite a record that is there (marked used); one that is not there is an error.
     fn undo_record_replace(&self, id: &str, bytes: &[u8]) -> Result<(), String>;
-    /// Remove a record (expired, RU-1); one that is not there is fine.
+    /// Remove a record (expired); one that is not there is fine.
     fn undo_record_delete(&self, id: &str) -> Result<(), String>;
 }
 

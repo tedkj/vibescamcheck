@@ -71,7 +71,7 @@ fn ft(f: FILETIME) -> u64 {
 /// an oplock waits as long as one on a share that hangs), and at most what is left of this
 /// thread's step for that kind (`autostart::sys::within`, `sys::Step`); `late(why)` when it did
 /// not answer. A path with a read of its kind still out is late at once, so a file held for good
-/// costs one thread, never one per scan (the scanner's rule, VibeBoot RB4-2 and RB5-1).
+/// costs one thread, never one per scan (the scanner's rule, from VibeBoot).
 pub(crate) fn bounded<T: Send + 'static>(what: &'static str, p: &Path, late: impl FnOnce(String) -> T, f: impl FnOnce() -> T + Send + 'static) -> T {
     crate::autostart::sys::within(what, p, crate::autostart::sys::FILE_WAIT, f).unwrap_or_else(|l| late(l.words("it did not answer within 3 s")))
 }
@@ -81,7 +81,7 @@ pub(crate) const LIST_BATCH: usize = 256;
 
 /// A path that may sit on a share: UNC, or a drive letter Windows calls remote (or has none).
 /// A `\\?\` or `\\.\` path is a share after `UNC\`, and judged by its drive letter after one
-/// (RSC3-5: `\\?\Z:\` on a mapped drive).
+/// (`\\?\Z:\` on a mapped drive).
 pub(crate) fn remote(p: &Path) -> bool {
     let whole = p.as_os_str().to_string_lossy();
     let s: &str = match whole.strip_prefix(r"\\?\").or_else(|| whole.strip_prefix(r"\\.\")) {
@@ -103,9 +103,9 @@ pub(crate) fn remote(p: &Path) -> bool {
 }
 
 /// A folder listing of at most `max` entries (and whether there were more), read `LIST_BATCH`
-/// entries at a time (RPSC-4), each batch one `bounded` read of kind `what` in this thread's step
+/// entries at a time, each batch one `bounded` read of kind `what` in this thread's step
 /// (`open` the first): a batch that answers costs the step only what it took past `GRACE`, one
-/// given up on all of its wait (the scanner's rule, RB6-2). So a large folder on a slow local
+/// given up on all of its wait (the scanner's rule). So a large folder on a slow local
 /// disk is read whole as long as it answers, and only a batch that stops answering for
 /// `FILE_WAIT` makes the listing late; when the step's wait for listings runs out first, what was
 /// read comes back as partial (more entries than were read); spent before any entry was read, it
@@ -220,7 +220,7 @@ fn open_process(pid: u32, access: u32) -> Option<Ph> {
     // SAFETY: an open by id; null on failure.
     let h = unsafe { OpenProcess(access, 0, pid) };
     // `then`, not `then_some`: a `Ph` built for a null handle would be dropped at once and run
-    // CloseHandle(NULL), which overwrites OpenProcess's own error (FA9).
+    // CloseHandle(NULL), which overwrites OpenProcess's own error.
     (!h.is_null()).then(|| Ph(h))
 }
 
@@ -266,15 +266,15 @@ fn exited(h: &Ph) -> bool {
 use crate::host::known_folder;
 
 /// `read` (the signer and the name of one file, `sign_named_with`) within `limit` and what is left
-/// of this thread's step for signer checks, as the scanner's own (`autostart::sys::sign_within`,
-/// RSC8-4): a System32 name linked to a share that hangs costs the limit, never the scan. Late is
+/// of this thread's step for signer checks, as the scanner's own (`autostart::sys::sign_within`):
+/// a System32 name linked to a share that hangs costs the limit, never the scan. Late is
 /// Unknown with no name, which is not as shipped.
 fn sign_named_within(path: &Path, limit: Duration, read: impl FnOnce(&Path) -> (Signer, Option<String>) + Send + 'static) -> (Signer, Option<String>) {
     let p = path.to_path_buf();
     crate::autostart::sys::within("signature", path, limit, move || read(&p)).unwrap_or_else(|l| (Signer::Unknown(l.words(&format!("its signature was not checked within {} s", limit.as_secs()))), None))
 }
 
-/// The signer and the version resource's `OriginalFilename` of one file (RSC9-7). The file is
+/// The signer and the version resource's `OriginalFilename` of one file. The file is
 /// held open (`held`: sharing read and delete, never write) while the signer check opens it
 /// (`check`), and the answer counts only when that check's handle is the same file, unchanged
 /// (its identity, size and last write, `FileKey`). The name is read through the held handle
@@ -1165,7 +1165,7 @@ mod undo_store {
     }
 
     /// A security descriptor's owner and DACL, walked ACE by ACE and judged by
-    /// `records::admin_only` (RSC-4: apart from the registry read, so a unit test can hand it
+    /// `records::admin_only` (apart from the registry read, so a unit test can hand it
     /// descriptors made from SDDL, elevated or not).
     fn judge(psd: PSECURITY_DESCRIPTOR) -> Result<(), String> {
         let mut owner: PSID = std::ptr::null_mut();

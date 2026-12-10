@@ -83,8 +83,8 @@ pub enum About {
     Antivirus,
     /// Something set to start with Windows whose value could not be read (too large, denied).
     Unread { name: String, place: String },
-    /// A browser profile not on a drive of this PC: not read (RSC9-6); on a share or a network
-    /// drive (`share`), else at a path of an unusual form (RSC10-6).
+    /// A browser profile not on a drive of this PC: not read; on a share or a network
+    /// drive (`share`), else at a path of an unusual form.
     FarProfile { browser: Kind, profile: String, share: bool },
 }
 
@@ -161,7 +161,7 @@ impl Action {
 }
 
 /// A file to move to the Recycle Bin, as the scan saw it: the move is refused when the file at
-/// that path is another one now (SCAMCHECK-10).
+/// that path is another one now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bin {
     pub path: PathBuf,
@@ -206,7 +206,7 @@ pub struct Place {
     pub state: PlaceState,
 }
 
-/// What a place is. The verdict goes by this, never by the place's display name (RSC4-9).
+/// What a place is. The verdict goes by this, never by the place's display name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceKind {
     Installed,
@@ -223,8 +223,8 @@ pub enum PlaceKind {
 }
 
 impl PlaceKind {
-    /// Read in part, this place leaves the check not complete, so the verdict warns (RSC3-1,
-    /// RSC4-3). That holds for the saved folders, the Run keys and startup folders, the browser
+    /// Read in part, this place leaves the check not complete, so the verdict warns.
+    /// That holds for the saved folders, the Run keys and startup folders, the browser
     /// policies, the installed programs and the services. It holds for the scheduled tasks only
     /// when they were read with administrator rights: there a list read in part is abnormal. A
     /// task list as this account sees it gets the quiet clause instead (`Built::tasks_as_seen`),
@@ -270,14 +270,14 @@ pub struct Built {
     /// Every scheduled task was read with administrator rights (a Full scan).
     pub tasks_full: bool,
     /// Services in the registry the service manager's list leaves out, not Windows' own hidden
-    /// ones: not visible to this account (RSC5-1). The verdict names them and warns.
+    /// ones: not visible to this account. The verdict names them and warns.
     pub unlisted: Vec<String>,
     /// Windows' own hidden ones, each exactly as Windows ships it (`unlisted::BY_WINDOWS`): quiet,
-    /// yet always named in the window and on the sheet, never dropped (RSC7, defence in depth).
+    /// yet always named in the window and on the sheet, never dropped (defence in depth).
     pub by_windows: Vec<String>,
     /// Windows' own as far as this account can read, a key Windows denies it by design unread
     /// (`unlisted::Unlisted::partly`): named in a neutral line, neither quiet nor a warning, until
-    /// a Full scan reads it (Ted's RSC4-3 non-admin clause).
+    /// a Full scan reads it (Ted's non-admin clause).
     pub partly: Vec<String>,
 }
 
@@ -290,8 +290,8 @@ impl Built {
         self.places.iter().filter(|p| matches!(p.state, PlaceState::Failed(_))).collect()
     }
 
-    /// The places read only in part that leave the check not complete (`PlaceKind::warns`,
-    /// RSC3-1, RSC4-3). Examples: a saved folder whose step ran out, that reached the cap or whose
+    /// The places read only in part that leave the check not complete (`PlaceKind::warns`).
+    /// Examples: a saved folder whose step ran out, that reached the cap or whose
     /// subfolders could not be read; a Run key, policy key, Uninstall key or service that could
     /// not be read. The verdict names them and its tone warns, as for a place that could not be
     /// read.
@@ -300,20 +300,20 @@ impl Built {
     }
 
     /// The browsers read in part (a profile, or its notification settings): the verdict says
-    /// so in one quiet clause, with no warning (RSC4-3).
+    /// so in one quiet clause, with no warning.
     pub fn quiet(&self) -> Vec<&Place> {
         self.places.iter().filter(|p| matches!(p.state, PlaceState::Partial(..)) && p.kind == PlaceKind::Browser).collect()
     }
 
     /// The task list was read as this account sees it, with no Full scan. The verdict always
     /// ends with the quiet clause `v_tasks_as_seen`, so a scan without administrator rights never
-    /// gives a bare all-clear (RSC4-3).
+    /// gives a bare all-clear.
     pub fn tasks_as_seen(&self) -> bool {
         !self.tasks_full && self.places.iter().any(|p| p.kind == PlaceKind::Tasks && matches!(p.state, PlaceState::Read(_) | PlaceState::Partial(..)))
     }
 
     /// Every scheduled task was read: with administrator rights, and nothing the walk could not
-    /// read (RSC5-3). Only then may a surface say "every".
+    /// read. Only then may a surface say "every".
     pub fn tasks_every(&self) -> bool {
         self.tasks_full && self.places.iter().any(|p| p.kind == PlaceKind::Tasks && matches!(p.state, PlaceState::Read(_)))
     }
@@ -364,7 +364,7 @@ const NOT_RISK: [&str; 6] = ["new since the last look", "recently added", "off",
 /// The chip of a kept finding that changed since it was kept.
 pub const KEPT_CHANGED: &str = "kept, but changed";
 
-/// What a finding is now, for "Keep on this PC" (SCAMCHECK-1): its risk chips and `extra`
+/// What a finding is now, for "Keep on this PC": its risk chips and `extra`
 /// facts, each file with its identity, size and signer as checked so far, and its copies.
 fn print_of(ctx: &Ctx, chips: &[(String, u8)], extra: Vec<String>, files: &[&Path], copies: usize) -> Print {
     let mut facts: BTreeSet<String> = chips.iter().map(|c| c.0.clone()).filter(|c| !NOT_RISK.contains(&c.as_str())).collect();
@@ -389,7 +389,7 @@ pub use crate::autostart::cmdline::inline;
 
 /// The verdict for something added in the period: None for Microsoft's own (counted), else its
 /// severity and why-key.
-/// `through`: a Windows program handed someone else's file (VibeBoot R-BOOT-1): never counted
+/// `through`: a Windows program handed someone else's file: never counted
 /// as Microsoft's, worth a look (the file it runs was not checked).
 fn added_verdict(sign: Option<&SignInfo>, hidden: bool, inline: bool, through: bool) -> Option<(Severity, &'static str)> {
     if hidden {
@@ -471,7 +471,7 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
     let procs = look.procs.as_ref().and_then(|p| p.as_ref().ok()).map(|v| v.as_slice()).unwrap_or(&[]);
     let services = look.services.as_ref().and_then(|s| s.as_ref().ok()).map(|v| v.as_slice()).unwrap_or(&[]);
     // The services the list leaves out, as the registry has them, go to the detection too
-    // (RSC6-6, Ted's call 2026-10-28): it can only add a tool's finding. Their "not visible"
+    // (Ted's call 2026-10-28): it can only add a tool's finding. Their "not visible"
     // warning comes from `services_unlisted.unknown` alone, whatever the detection makes of them.
     let with_hidden: Vec<detect::Svc> = services.iter().chain(&look.services_unlisted.services).cloned().collect();
     let saved = look.saved.as_deref().unwrap_or(&[]);
@@ -525,7 +525,7 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
                 fact(&mut facts, "Running now", format!("{}, PID {}{}", crate::text::clean(&p.name), p.pid, if p.own { "" } else { " (another account)" }));
             }
             // A walk cut short or with a folder it could not list is never shown as the newest
-            // change alone (RSC4-8): the date found is a lower bound then.
+            // change alone: the date found is a lower bound then.
             match (q.activity, q.activity_whole) {
                 (Some(a), true) => fact(&mut facts, "Last activity seen", format!("{} (the newest change in its app folder: an approximation)", day(ctx, a))),
                 (Some(a), false) => fact(&mut facts, "Last activity seen", format!("at least {}; its app folder was read only in part", day(ctx, a))),
@@ -653,7 +653,7 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
             // sent to the signer, so the scan's own word counts).
             let signer = if e.file == crate::autostart::FileState::Missing { Some(Signer::Missing) } else { sign.as_ref().map(|x| x.signer.clone()) };
             // A row with no switch (no reading: a Windows service by name whose settings could
-            // not all be read, `scan::UNREAD_HOSTED`) gets no Disable either (VibeBoot RB4-3).
+            // not all be read, `scan::UNREAD_HOSTED`) gets no Disable either.
             if let Some(s) = &e.service
                 && e.data.is_some() && s.start == 2 && signer.is_none_or(|x| switch::windows_service(&s.name, &x, e.borrowed()).is_none()) {
                     actions.push(Action::DisableService { name: s.name.clone(), start: s.start, delayed: s.delayed });
@@ -919,7 +919,7 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
             }
     }
 
-    // Kept: only while nothing is new against what was kept (SCAMCHECK-1). A kept finding that
+    // Kept: only while nothing is new against what was kept. A kept finding that
     // changed stays where it belongs, at least worth a look, and says what is new.
     for f in &mut out {
         let Some(k) = ctx.kept.get(&f.key) else { continue };
@@ -967,7 +967,7 @@ fn date_facts(ctx: &Ctx, e: &Entry, facts: &mut Vec<(String, String)>) {
         && w.source == KEY_CHANGED
     {
         // A Run-style key is shared by every value in it; a service's key changes with any of its
-        // settings (VibeBoot R-BOOT-2: weak evidence too).
+        // settings (weak evidence too, as in VibeBoot).
         let why = if e.location == Location::Service { "any change to the service's settings, a switch included" } else { "shared by every value in it" };
         fact(facts, "When added", format!("not known: the key changed {} ({why})", day(ctx, w.at)));
     }
@@ -1009,8 +1009,8 @@ fn unread_finding(ctx: &Ctx, e: &Entry, problem: &str) -> Finding {
     }
 }
 
-/// A browser profile not on a drive of this PC (RSC9-6): never read or cleaned, to check by
-/// hand; said as far as its path tells (RSC10-6).
+/// A browser profile not on a drive of this PC: never read or cleaned, to check by
+/// hand; said as far as its path tells.
 fn far_finding(ctx: &Ctx, p: &crate::browsers::Profile, far: crate::browsers::Far) -> Finding {
     use crate::browsers::Far;
     let label = p.label();
@@ -1169,7 +1169,7 @@ fn remote_finding(ctx: &Ctx, look: &Look, h: &Hit) -> Finding {
             Way::Service { name, display, start, delayed, state, image, relay, hidden } => {
                 if *hidden {
                     // Read from the registry: this account cannot open it, so no state and no
-                    // Disable (RSC6-6).
+                    // Disable.
                     fact(&mut facts, "Service", format!("{display} ({name}): {}, hidden from this account (read from the registry) · {image}", crate::autostart::switch::start_words(*start, *delayed)));
                 } else {
                     fact(&mut facts, "Service", format!("{display} ({name}): {}, {} · {image}", crate::autostart::switch::start_words(*start, *delayed), crate::autostart::services::state_words(*state)));
@@ -1202,7 +1202,7 @@ fn remote_finding(ctx: &Ctx, look: &Look, h: &Hit) -> Finding {
             Way::Starts { key, name, location } => {
                 fact(&mut facts, "Starts with Windows", format!("{}: {name}", location.label()));
                 let e = look.entries.iter().find(|e| &e.key == key);
-                // R-SCAMCHECK-1: each start entry is its own fact (the entry and what it starts),
+                // Each start entry is its own fact (the entry and what it starts),
                 // so a new one for a kept tool is new even when the tool already started with Windows.
                 extra.push(format!("start entry {} → {}", key.to_lowercase(), e.and_then(|e| e.target.as_deref()).map(|t| crate::text::path(t).to_lowercase()).unwrap_or_default()));
                 if let Some(e) = e {
@@ -1351,7 +1351,7 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
     let mut v = Vec::new();
     let mut put = |name: &str, kind: PlaceKind, state: PlaceState| v.push(Place { name: name.into(), kind, state });
     // What the scanner could not read in its locations, each said once with the place it belongs
-    // to: nothing in `look.failed` is dropped (RSC4-2).
+    // to: nothing in `look.failed` is dropped.
     let failed_in = |locs: &[Location]| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for (l, w) in &look.failed {
@@ -1370,10 +1370,10 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
     match &look.services {
         None => put("Services", K::Services, PlaceState::Reading),
         Some(Ok(s)) => {
-            // A service this account could not open or read is said, never left out (RSC4-2). The
+            // A service this account could not open or read is said, never left out. The
             // list's own read first, then what the scanner's read of services and drivers could
             // not read, then the services the list leaves out altogether: a DACL that denies the
-            // status query hides a service from the list itself (`sc sdset`, RSC5-1).
+            // status query hides a service from the list itself (`sc sdset`).
             let mut why: Vec<String> = Vec::new();
             if let Some(w) = unread_services(&look.services_unread) {
                 why.push(w);
@@ -1440,8 +1440,8 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
             for f in folders {
                 let name = f.folder.words();
                 let entries = format!("{} {}", nice(f.read), if f.read == 1 { "entry" } else { "entries" });
-                // Read in part says so in its own words, the window's line included (RSC3-1), every
-                // reason that applies (RSC4-9). The cap's words hold also when it stopped with a
+                // Read in part says so in its own words, the window's line included, every
+                // reason that applies. The cap's words hold also when it stopped with a
                 // subfolder still to list, which may be empty.
                 let mut why: Vec<String> = Vec::new();
                 if f.slow {
@@ -1471,7 +1471,7 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
                     Ok(ps) => {
                         let bad: Vec<String> = ps.iter().filter_map(|p| p.read.as_ref().err().map(|e| format!("{}: {e}", p.display))).collect();
                         let sites_bad: Vec<String> = ps.iter().filter_map(|p| p.read.as_ref().ok().and_then(|r| r.sites_error.clone()).map(|e| format!("{}: {e}", p.display))).collect();
-                        // What a cap left out (IN-VibeScamCheck-4): read in part, never whole.
+                        // What a cap left out: read in part, never whole.
                         let cut: Vec<String> = b.cut.iter().cloned().chain(ps.iter().filter_map(|p| p.read.as_ref().ok().map(|r| (p, r))).flat_map(|(p, r)| r.cut.iter().map(move |c| format!("{}: {c}", p.display)))).collect();
                         let sites_bad: Vec<String> = sites_bad.into_iter().chain(cut).collect();
                         let ext: usize = ps.iter().filter_map(|p| p.read.as_ref().ok()).map(|r| r.extensions.len()).sum();
@@ -1514,7 +1514,7 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
     v
 }
 
-/// Why a saved folder was read in part (RSC3-1, RSC4-9), one reason each.
+/// Why a saved folder was read in part, one reason each.
 pub const FOLDER_SLOW: &str = "answered too slowly to be read whole";
 pub const FOLDER_CAP: &str = "reached the 20 000-entry limit before all of it was read";
 /// After a count: "2 of its folders could not be read".
@@ -1536,14 +1536,14 @@ pub const NOTHING: &str = "Nothing on our list turned up in the places we checke
 /// - the places that could not be read, one part each;
 /// - the places read only in part that leave the check not complete (`Built::partial`), named in
 ///   one part;
-/// - the services the list leaves out that are not Windows' own hidden ones, by name (RSC5-1);
+/// - the services the list leaves out that are not Windows' own hidden ones, by name;
 /// - the browsers read in part, in one quiet part;
 /// - Windows' own services with a key denied by design (`Built::partly`), by name, in a neutral
-///   part (RSC4-3's non-admin clause);
+///   part (the non-admin clause);
 /// - the task list as this account sees it (`Built::tasks_as_seen`), in the quiet last part.
 ///
 /// Every surface that gives the verdict takes these parts from here: the window's summary and
-/// Copy report and the sheet (RSC4-1). The words are in `sheet_text`, so each one is written
+/// Copy report and the sheet. The words are in `sheet_text`, so each one is written
 /// once.
 pub fn verdict_parts(b: &Built) -> Vec<(String, bool)> {
     use crate::sheet_text::{f, join, t};
@@ -1602,7 +1602,7 @@ pub fn summary(b: &Built) -> String {
         }
         format!("Found {}. VibeScamCheck is not an antivirus: it shows what was added and what lets others in.", parts.join(" and "))
     };
-    // Never "nothing turned up" alone beside a place not read whole (RSC3-1, RSC4-3).
+    // Never "nothing turned up" alone beside a place not read whole.
     for (part, _) in verdict_parts(b) {
         s.push_str(" · ");
         s.push_str(&part);
@@ -1611,7 +1611,7 @@ pub fn summary(b: &Built) -> String {
 }
 
 /// The window's notes under System: each place that could not be read (tone 3), and each one
-/// read only in part that leaves the check not complete (tone 2), with why (RSC4-4); then the
+/// read only in part that leaves the check not complete (tone 2), with why; then the
 /// services hidden by Windows itself, by name (tone 0): quiet, never dropped, so a fake one the
 /// check missed still stands in front of whoever reads the report; then Windows' own with a key
 /// denied by design (`Built::partly`), by name, neutral (tone 0).
@@ -1638,17 +1638,17 @@ pub fn place_notes(b: &Built) -> Vec<(String, i32)> {
 }
 
 /// The Remote group's note when nothing from the list turned up. It is never bare beside a place
-/// the detection reads that was not read whole (RSC4-5).
+/// the detection reads that was not read whole.
 pub fn remote_none(b: &Built, tools: usize) -> String {
-    // A Windows service not fully checked (`partly`: its `ServiceDll` unread) is a gap too
-    // (RSC8-3): the note never claims the whole list beside it.
+    // A Windows service not fully checked (`partly`: its `ServiceDll` unread) is a gap too:
+    // the note never claims the whole list beside it.
     let gap = !b.partly.is_empty() || b.places.iter().any(|p| p.kind.detects() && matches!(p.state, PlaceState::Partial(..) | PlaceState::Failed(_)));
     format!("None of the {tools} remote-access tools on the list turned up{}.", if gap { " in the places that were read in full" } else { "" })
 }
 
 /// The summary's tone: 3 with an important finding, 2 with one to look at, a place that could
-/// not be read or one read only in part that leaves the check not complete (`Built::partial`,
-/// RSC3-1, RSC4-3), else 0 (and while scanning). The quiet parts of the verdict leave it as it is.
+/// not be read or one read only in part that leaves the check not complete (`Built::partial`),
+/// else 0 (and while scanning). The quiet parts of the verdict leave it as it is.
 pub fn tone(b: &Built) -> i32 {
     if !b.complete {
         0

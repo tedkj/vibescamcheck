@@ -12,7 +12,7 @@
 //! Undo is the inverse edit, so it works after the browser has run and rewritten its files: each
 //! site still at block with our time goes back to allow with its old time; the default goes back
 //! if it is still ours; our `user.js` line goes if unchanged. Anything changed since is left and
-//! listed. The backup lives only while its job runs (SEC-ScamCheck-1): it goes once the change
+//! listed. The backup lives only while its job runs: it goes once the change
 //! is done or failed with the files as they were, and stays (30 days by its PC's clock at most,
 //! only folders the app made) only where a failure may have changed them or its delete failed.
 
@@ -78,10 +78,10 @@ pub struct Done {
     /// (file name, SHA-256 hex) of each file backed up.
     pub hashes: Vec<(String, String)>,
     /// The other PCs the app started on since this backup was kept, at most
-    /// `actions::BACKUP_OTHER_PCS` (RSC11-2: Ted's rule, `Journal::old_backups`).
+    /// `actions::BACKUP_OTHER_PCS` (Ted's rule, `Journal::old_backups`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub since: Vec<String>,
-    /// The name of the PC the clean-up ran on, so a kept backup can be listed by it (RSC12-1);
+    /// The name of the PC the clean-up ran on, so a kept backup can be listed by it;
     /// None in records made before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pc_name: Option<String>,
@@ -179,8 +179,8 @@ pub fn backup_dir(local: &Path, guid: &str, browser: Kind, folder: &str, name: &
 
 /// Copy the profile's files into `dest` (made create-new: never a folder that is there), each
 /// with its SHA-256. A file that is not there is skipped. On an error the folder this call made
-/// is removed again, and only that one: one that was there already is never touched
-/// (IN-VibeScamCheck-8).
+/// is removed again, and only that one: one that was there already is never
+/// touched.
 pub fn backup(p: &Plan, dest: &Path) -> Result<Vec<(String, String)>, String> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(io)?;
@@ -491,7 +491,7 @@ pub fn undo(d: &Done, owner: &str) -> Result<Undone, String> {
 }
 
 /// Whether `d` is a backup folder this app made, as `backup_dir` makes it, judged where it
-/// really is (`..` and links resolved, IN-VibeScamCheck-7): under the real `<local>\backups`,
+/// really is (`..` and links resolved): under the real `<local>\backups`,
 /// exactly `<PC>\<browser>\<profile>\<name>` below it, each a plain name, the last the app's
 /// pattern. A folder that is not there is none.
 pub fn is_own_backup(root: &Path, d: &Path) -> bool {
@@ -504,7 +504,7 @@ pub fn is_own_backup(root: &Path, d: &Path) -> bool {
 
 /// Whether the profile's files are byte for byte as `backup` copied them (`hashes`), and none
 /// it did not copy has appeared since: a clean-up that failed changed nothing, so its backup is
-/// not needed (SEC-ScamCheck-1). Anything that cannot be read counts as changed.
+/// not needed. Anything that cannot be read counts as changed.
 pub fn unchanged(p: &Plan, hashes: &[(String, String)]) -> bool {
     files_of(p.browser).iter().all(|f| {
         let had = hashes.iter().find(|(n, _)| n == f).map(|(_, h)| h.as_str());
@@ -516,7 +516,7 @@ pub fn unchanged(p: &Plan, hashes: &[(String, String)]) -> bool {
     })
 }
 
-/// Where a backup folder a record names is now (RSC11-1): its `backups\<PC>\<browser>\<profile>\<name>`
+/// Where a backup folder a record names is now: its `backups\<PC>\<browser>\<profile>\<name>`
 /// tail on this run's `local`, whatever drive or folder the record names (a stick gets another
 /// letter on the next PC). The recorded path itself is never touched. None: no such tail (a part
 /// that is not a plain name, a drive in it, not the app's pattern), so nothing is touched.
@@ -533,7 +533,7 @@ pub fn backup_here(local: &Path, recorded: &Path) -> Option<PathBuf> {
 }
 
 /// Whether the backup folder a record names is really gone from this run's `local` (nothing at
-/// all at `backup_here`): only then may its record stop naming it (RSC11-1). Anything there, an
+/// all at `backup_here`): only then may its record stop naming it. Anything there, an
 /// answer other than "not found", or no such tail: not gone.
 pub fn backup_gone(local: &Path, recorded: &Path) -> bool {
     backup_here(local, recorded).is_some_and(|h| matches!(std::fs::symlink_metadata(h), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
@@ -541,7 +541,7 @@ pub fn backup_gone(local: &Path, recorded: &Path) -> bool {
 
 /// Remove one backup folder a journal record names: found on this run's `local` (`backup_here`),
 /// only one `is_own_backup` says this app made. Ok when it is gone ("not found" before counts:
-/// nothing of it is left); else why it is still there, in plain words (RSC12-1, RSC12-3).
+/// nothing of it is left); else why it is still there, in plain words.
 pub fn remove_backup(local: &Path, recorded: &Path) -> Result<(), String> {
     let root = local.join("backups");
     let Some(d) = backup_here(local, recorded) else { return Err("its path is not one VibeScamCheck makes".into()) };

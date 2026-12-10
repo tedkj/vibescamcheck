@@ -1,4 +1,4 @@
-//! Services the service manager leaves out of its list (RSC5-1). `EnumServicesStatusExW` silently
+//! Services the service manager leaves out of its list. `EnumServicesStatusExW` silently
 //! omits every service whose DACL denies this account `SERVICE_QUERY_STATUS`, which is also how
 //! an `sc sdset` hide makes a service vanish. Without administrator rights the gap still shows:
 //! every account may list the subkeys of `HKLM\SYSTEM\CurrentControlSet\Services` (read only), so
@@ -9,12 +9,12 @@
 //!   per-user service's template (`SERVICE_USER_SERVICE` without `_INSTANCE`) is never listed, by
 //!   design: its instances are. A key with no `Type` is no service (`Parameters`-only leftovers).
 //!   A key whose `Type` cannot be read, or is not a proper REG_DWORD, is asked about all the
-//!   same (RSC6-3).
+//!   same.
 //! - Each one the list does not have is opened by name (`Pc::service`): "no such service"
 //!   (1060) is a key left behind (`Fs_Rec` on 26200), skipped; anything else is a service.
 //! - Windows' own services that Windows hides by design (`BY_WINDOWS`) are said quietly, by
 //!   name, as "hidden by Windows itself", only when their keys are byte for byte as Windows ships
-//!   them and the files that would load are Windows' own (`by_windows`, RSC7-1). A leftover was
+//!   them and the files that would load are Windows' own (`by_windows`). A leftover was
 //!   put there with administrator rights, so nothing an administrator can change counts as
 //!   proof unless it is exactly what Windows ships. Their display texts are not part of it: they
 //!   change nothing that loads, and a localised Windows ships its own. Every other one is "not
@@ -23,15 +23,15 @@
 //! - One whose every readable value is as shipped, and whose only gap is the `Parameters` key
 //!   Windows itself denies to an account without administrator rights (`ZTHELPER`), is neither:
 //!   it is named in a neutral line, and a Full scan, which reads that key, settles it (`partly`,
-//!   `settle`; Ted's RSC4-3 non-admin clause, as for the scheduled tasks). Unreadable is never
+//!   `settle`; Ted's non-admin clause, as for the scheduled tasks). Unreadable is never
 //!   quiet.
 //! - What the registry has of each one not visible (its image path, display name, start type,
 //!   account; `Parameters\ServiceDll` through the scanner's rules) goes to the remote detection
-//!   (`Unlisted::services`, RSC6-6, Ted's call 2026-10-28). The detection can only add a tool's
+//!   (`Unlisted::services`, Ted's call 2026-10-28). The detection can only add a tool's
 //!   finding: the warning is `unknown`'s, whatever the detection makes of it.
 //! - The walk compares names first and reads a key's values only for the few the list does not
 //!   have, and stops at `WALK_WAIT` (a part's step, `autostart::sys::STEP_WAIT`): cut short, it
-//!   says so and the place is read in part. A registry list past its cap is said too (RSC6-2).
+//!   says so and the place is read in part. A registry list past its cap is said too.
 
 use crate::autostart::pc::{RegVal, Service, reg_text};
 use crate::autostart::services::SERVICES_KEY;
@@ -92,7 +92,7 @@ pub enum Params {
 
 /// One of Windows' own services that Windows itself hides from an account without administrator
 /// rights (its DACL grants it no query), as Windows ships it. Measured, read raw, on Windows 11
-/// build 26200 (25H2) at medium integrity, 2026-10-28 (RSC7-1).
+/// build 26200 (25H2) at medium integrity, 2026-10-28.
 #[derive(Clone, Copy, Debug)]
 pub struct ByWindows {
     pub name: &'static str,
@@ -102,7 +102,7 @@ pub struct ByWindows {
     /// Its key's subkeys, no other and none missing (`Security` holds its DACL).
     pub subkeys: &'static [&'static str],
     /// Its `Security` key's one value `Security` (REG_BINARY): the security descriptor the
-    /// service manager enforces, byte for byte as shipped (RSC8-1). It decides who may query,
+    /// service manager enforces, byte for byte as shipped. It decides who may query,
     /// reconfigure or start the service, and an administrator can set it, so a quiet row must
     /// grant exactly what Windows ships: SYSTEM, Administrators and one service SID.
     pub security: &'static [u8],
@@ -122,7 +122,7 @@ pub struct ByWindows {
 /// to an account without administrator rights, so its `ServiceDll` cannot be measured or read:
 /// it is quiet only where that key can be read and holds exactly the DLL its own key's display
 /// texts name (`@%SystemRoot%\System32\zthelper.dll`); denied, it is named neutrally until a Full
-/// scan reads it; anything else warns like any other (RSC7-2).
+/// scan reads it; anything else warns like any other.
 pub const BY_WINDOWS: &[ByWindows] = &[
     ByWindows {
         name: "RoutePolicy",
@@ -179,7 +179,7 @@ pub const BY_WINDOWS: &[ByWindows] = &[
 
 /// `RoutePolicy`'s `Security\Security` as shipped (measured, read raw, build 26200,
 /// 2026-10-28): `O:SYG:SYD:P` with full control for BA, SY and its own service SID
-/// (S-1-5-80-4155767994-…), nothing else (RSC8-1).
+/// (S-1-5-80-4155767994-…), nothing else.
 const ROUTEPOLICY_SD: [u8; 136] = [
     0x01, 0x00, 0x07, 0x90, 0x70, 0x00, 0x00, 0x00, 0x7c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14,
     0x00, 0x00, 0x00, 0x02, 0x00, 0x5c, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x00, 0xff, 0x01,
@@ -193,7 +193,7 @@ const ROUTEPOLICY_SD: [u8; 136] = [
 
 /// `ZTDNS`'s and `ZTHELPER`'s `Security\Security` as shipped (measured, read raw, build 26200,
 /// 2026-10-28): byte for byte the same, `O:SYG:SYD:P` with full control for SY, BA and one
-/// service SID (S-1-5-80-859482183-…), nothing else (RSC8-1).
+/// service SID (S-1-5-80-859482183-…), nothing else.
 const ZT_SD: [u8; 136] = [
     0x01, 0x00, 0x04, 0x90, 0x70, 0x00, 0x00, 0x00, 0x7c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14,
     0x00, 0x00, 0x00, 0x02, 0x00, 0x5c, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x00, 0xff, 0x01,
@@ -254,7 +254,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// A REG_DWORD: None when there is no such value; Err when it cannot be read, or is there but is
-/// not a four-byte REG_DWORD (RSC6-3: unknown, never "none").
+/// not a four-byte REG_DWORD (unknown, never "none").
 fn dword(v: Result<Option<(u32, Vec<u8>)>, String>) -> Result<Option<u32>, String> {
     match v? {
         None => Ok(None),
@@ -332,12 +332,12 @@ pub enum Fit {
 }
 
 /// Windows' words for "access is denied" (`ERROR_ACCESS_DENIED`) as the registry reads give them
-/// (`autostart::text::os_words`): any other error is no denial by design (rev-scam7 Q7).
+/// (`autostart::text::os_words`): any other error is no denial by design.
 fn denied(e: &str) -> bool {
     e.ends_with("(0x00000005)") || e == "error 0x00000005"
 }
 
-/// How `name` measures against Windows' own hidden ones (RSC7-1): its key (values and subkeys,
+/// How `name` measures against Windows' own hidden ones: its key (values and subkeys,
 /// the display texts aside) and its `Parameters` byte for byte as Windows ships them
 /// (`ByWindows`), `%SystemRoot%` not set in the service manager's environment where it loads
 /// through it, and each file that would load, under the Windows folder the OS booted from
@@ -351,7 +351,7 @@ fn fit(m: &dyn Machine, win: Option<&str>, name: &str) -> Fit {
     if !key_as_shipped(m, &key, e.values, &DISPLAY, e.subkeys) {
         return Fit::No;
     }
-    // Its own security descriptor, exactly as shipped, alone in its key (RSC8-1).
+    // Its own security descriptor, exactly as shipped, alone in its key.
     if !key_as_shipped(m, &format!(r"{key}\Security"), &[("Security", Raw::Binary(e.security))], &[], &[]) {
         return Fit::No;
     }
@@ -360,7 +360,7 @@ fn fit(m: &dyn Machine, win: Option<&str>, name: &str) -> Fit {
         // Not among its subkeys, checked above.
         Params::Absent => Fit::Shipped,
         // Windows denies it only to an account without administrator rights: denied to this
-        // process elevated, it is an administrator's doing, never Windows' design (RSC8-2).
+        // process elevated, it is an administrator's doing, never Windows' design.
         _ if e.params_denied && !m.elevated() && matches!(m.reg_key(Hive::Machine, &params), Err(x) if denied(&x)) => Fit::Denied,
         Params::Empty => if key_as_shipped(m, &params, &[], &[], &[]) { Fit::Shipped } else { Fit::No },
         Params::Dll(d) => if key_as_shipped(m, &params, &[("ServiceDll", Raw::ExpandSz(d))], &[], &[]) { Fit::Shipped } else { Fit::No },
@@ -371,7 +371,7 @@ fn fit(m: &dyn Machine, win: Option<&str>, name: &str) -> Fit {
     let Some(win) = win else { return Fit::No };
     let files = e.files.iter().all(|(f, original)| {
         let p = PathBuf::from(format!(r"{win}\{f}"));
-        // One read of one file (RSC9-7): its signer and its name are never two files'.
+        // One read of one file: its signer and its name are never two files'.
         let (signer, name) = m.sign_named(&p);
         signer == Signer::Microsoft && name.is_some_and(|o| o.eq_ignore_ascii_case(original))
     });
@@ -386,7 +386,7 @@ fn windows_dir(m: &dyn Machine) -> Option<String> {
 
 /// A Full scan's measure of each of `BY_WINDOWS`, by its index, read in the elevated helper:
 /// whether it is exactly as shipped there (`Fit::Shipped`). With administrator rights nothing is
-/// denied by design, so a key still unreadable is not Windows' own (RSC4-3's Full scan). One step.
+/// denied by design, so a key still unreadable is not Windows' own. One step.
 pub fn verdicts(m: &dyn Machine) -> Vec<(u8, bool)> {
     crate::autostart::sys::step(|| {
         let win = windows_dir(m);
@@ -414,8 +414,8 @@ fn text(m: &dyn Machine, key: &str, value: &str) -> Option<String> {
     Some(reg_text(k, &d)?.chars().take(TEXT_MAX).collect())
 }
 
-/// A service not visible to this account as the registry has it, for the remote detection only
-/// (RSC6-6): no state (it cannot be asked), an unknown start type when it cannot be read, what it
+/// A service not visible to this account as the registry has it, for the remote detection only:
+/// no state (it cannot be asked), an unknown start type when it cannot be read, what it
 /// runs by the scanner's rules (svchost's `ServiceDll`, drivers' paths) resolved as `full`.
 fn hidden_service(m: &dyn Machine, name: &str, kind: Option<u32>, image: Option<String>) -> Svc {
     let key = format!(r"{SERVICES_KEY}\{name}");
@@ -538,7 +538,7 @@ pub fn shipped(m: &crate::fake::FakeMachine, name: &str) {
     let dw = |d: u32| d.to_le_bytes().to_vec();
     m.add_subkey(Hive::Machine, SERVICES_KEY, name);
     m.add_subkey(Hive::Machine, &k, "Security");
-    // Its security descriptor as this PC's registry has it (RSC8-1), typed as hex apart from
+    // Its security descriptor as this PC's registry has it, typed as hex apart from
     // `BY_WINDOWS`.
     let sd = if name == "RoutePolicy" { "01000790700000007c000000000000001400000002005c000300000000001800ff010f000102000000000005200000002002000000001400ff010f0001010000000000051200000000002800ff010f00010600000000000550000000bafcb3f74e95ede6bde78ce2e437027fe017532b010100000000000512000000010100000000000512000000" } else { "01000490700000007c000000000000001400000002005c000300000000001400ff010f0001010000000000051200000000001800ff010f000102000000000005200000002002000000002800ff010f0001060000000000055000000047a83a33596f7234cd1e7633f65f4644ba6d5f8e010100000000000512000000010100000000000512000000" };
     m.pc.reg_put(Hive::Machine, &format!(r"{k}\Security"), "Security", 3, (0..sd.len()).step_by(2).map(|i| u8::from_str_radix(&sd[i..i + 2], 16).unwrap()).collect());
@@ -584,7 +584,7 @@ pub fn shipped(m: &crate::fake::FakeMachine, name: &str) {
 
 /// The fake PC as this one is: Windows' files as measured, the three hidden services as
 /// shipped, `ZTHELPER\Parameters` denied to this account as Windows denies it (so `ZTHELPER` is
-/// named neutrally, RSC4-3).
+/// named neutrally).
 #[doc(hidden)]
 pub fn as_shipped(m: &crate::fake::FakeMachine) {
     measured_files(m);

@@ -141,7 +141,7 @@ pub fn read_profile(pdir: &Path) -> Result<ProfileRead, String> {
     read_profile_in(pdir, &ExtFiles::scan())
 }
 
-/// `read_profile`, its extensions' files read within `files` (RSC9-2): a read the budget
+/// `read_profile`, its extensions' files read within `files`: a read the budget
 /// refused makes the profile read in part.
 pub fn read_profile_in(pdir: &Path, files: &ExtFiles) -> Result<ProfileRead, String> {
     let prefs = match read_json(&pdir.join("Preferences")) {
@@ -202,7 +202,7 @@ pub fn shown_origin(key: &str) -> String {
 }
 
 /// The extension settings: Secure Preferences' entry wins over Preferences' for the same id
-/// (one set of the ids seen: linear, IN-VibeScamCheck-4).
+/// (one set of the ids seen: linear).
 fn settings<'a>(prefs: &'a Value, secure: Option<&'a Value>) -> Vec<(&'a String, &'a Value)> {
     let mut out: Vec<(&String, &Value)> = Vec::new();
     let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
@@ -275,7 +275,7 @@ fn extensions(pdir: &Path, prefs: &Value, secure: Option<&Value>, files: &ExtFil
 }
 
 /// The extension's name: the settings' manifest, else its folder's `manifest.json` (only its name
-/// kept, `ExtName`, RSC10-2); `__MSG_x__` resolved through `_locales\<default_locale>\messages.json`.
+/// kept, `ExtName`); `__MSG_x__` resolved through `_locales\<default_locale>\messages.json`.
 /// The id when nothing names it.
 fn ext_name(pdir: &Path, id: &str, s: &Value, files: &ExtFiles) -> (String, Option<String>) {
     let folder = ext_folder(pdir, id, s);
@@ -297,7 +297,7 @@ fn ext_name(pdir: &Path, id: &str, s: &Value, files: &ExtFiles) -> (String, Opti
     }
 }
 
-/// Where the settings' `path` may point (IN-VibeScamCheck-10): relative, plain names only (no
+/// Where the settings' `path` may point: relative, plain names only (no
 /// `..`, no root), under the profile's Extensions folder; or, for an unpacked one, a full path on
 /// a drive of this PC (`super::local_path`: `C:\...`, plain names only, not a network drive).
 /// Never a share, a device or `\\?\` path, so a planted path cannot make the scan reach another

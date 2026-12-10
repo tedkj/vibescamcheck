@@ -99,7 +99,7 @@ pub fn read(m: &dyn Machine) -> (Vec<Forced>, Vec<(String, String)>) {
                     for v in k.values {
                         let name = String::from_utf16_lossy(&v.name);
                         // A value that cannot be read (too large, denied) or is not text is said,
-                        // never skipped: the read is in part (RSC5-2).
+                        // never skipped: the read is in part.
                         let Some(data) = readable(&v, &format!(r"{}\{key}", hive.name()), &name, &mut failed) else { continue };
                         let (id, url) = split(&data);
                         out.push(Forced { browser: kind, hive: Some(hive), value: Some(name), id, url, place: crate::text::clean(&format!(r"{}\{key}", hive.name())), data });
@@ -124,7 +124,7 @@ pub fn read(m: &dyn Machine) -> (Vec<Forced>, Vec<(String, String)>) {
                 }
             }
         }
-        // RSC5-2: a value that cannot be read (a denied key, one padded past 1 MB), is not text,
+        // A value that cannot be read (a denied key, one padded past 1 MB), is not text,
         // or is not JSON makes the read in part, never "read".
         let n: Vec<u16> = "ExtensionSettings".encode_utf16().collect();
         let place = format!(r"{}\{base}\ExtensionSettings", hive.name());
@@ -168,7 +168,7 @@ pub fn read(m: &dyn Machine) -> (Vec<Forced>, Vec<(String, String)>) {
 }
 
 /// A policy value's text; one that could not be read (its problem) or is not text goes into
-/// `failed` as "<key>\<value>" and why (RSC5-2).
+/// `failed` as "<key>\<value>" and why.
 fn readable(v: &crate::autostart::pc::RegVal, key: &str, name: &str, failed: &mut Vec<(String, String)>) -> Option<String> {
     let place = || crate::text::clean(&format!(r"{key}\{name}"));
     if let Some(p) = &v.problem {

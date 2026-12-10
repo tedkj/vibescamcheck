@@ -9,8 +9,8 @@
 //! `<exe folder>\VibeScamCheck-data\local\`, created on the first write. Nothing is written to the
 //! PC's profile or registry by the app except the changes the user makes. State is per PC
 //! (MachineGuid), so Undo and Kept work on the next visit, for the `kept::MAX_PCS` PCs a stick
-//! was used on most recently (SEC-ScamCheck-4, RSC10-4); a clean-up's backup and the Firefox read copies go as
-//! soon as their job or scan is done (SEC-ScamCheck-1/2). (VibeBoot's module.)
+//! was used on most recently; a clean-up's backup and the Firefox read copies go as
+//! soon as their job or scan is done. (VibeBoot's module.)
 
 use crate::host::Paths;
 use std::path::{Path, PathBuf};

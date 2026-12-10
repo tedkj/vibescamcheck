@@ -16,7 +16,7 @@ export component ConfirmDialog {
         title: root.c.title;
         dialog-width: min(root.width - 48px, 520px);
         // Every confirm here changes the PC (uninstall, Recycle Bin, switch off): Enter does not
-        // press OK, only a click or the focused button does (copy-ux M3).
+        // press OK, only a click or the focused button does.
         enter-accepts: false;
         cancelled => { root.cancel(); }
         accepted => { root.ok(); }

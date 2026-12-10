@@ -37,10 +37,10 @@ pub struct Look {
     pub installed: Option<(Vec<Installed>, Unread)>,
     pub procs: Option<Result<Vec<Proc>, String>>,
     pub services: Option<Result<Vec<Svc>, String>>,
-    /// Services the list's read could not open or read, and why (RSC4-2: the place is read in
+    /// Services the list's read could not open or read, and why (the place is read in
     /// part, never left whole).
     pub services_unread: Unread,
-    /// Services in the registry the list leaves out (RSC5-1: hidden from this account).
+    /// Services in the registry the list leaves out (hidden from this account).
     pub services_unlisted: crate::unlisted::Unlisted,
     pub tasks: Option<Result<Tasks, String>>,
     pub saved: Option<Vec<SavedFolder>>,
@@ -68,7 +68,7 @@ impl Look {
     }
 
     /// How many things the task read could not read: the walk's notes and the scanner's logon
-    /// task failures (0: the list was read whole, so a Full scan may say "every", RSC5-3).
+    /// task failures (0: the list was read whole, so a Full scan may say "every").
     pub fn tasks_unread(&self) -> usize {
         let walk = self.tasks.as_ref().and_then(|t| t.as_ref().ok()).map_or(0, |t| t.unread.len());
         walk + self.failed.iter().filter(|(l, _)| *l == Location::LogonTask).count()

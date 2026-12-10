@@ -17,7 +17,7 @@ pub struct QuickAssist {
     pub running: Vec<Proc>,
     /// The newest write time in its package folder (Unix seconds), when there is one.
     pub activity: Option<i64>,
-    /// The walk read every folder it set out to read (RSC4-8). False when a listing failed or
+    /// The walk read every folder it set out to read. False when a listing failed or
     /// was cut short, or the budget or the step ended the walk: `activity` is then a lower bound
     /// (or None: nothing could be read).
     pub activity_whole: bool,
@@ -39,7 +39,7 @@ impl QuickAssist {
 pub fn read(m: &dyn Machine, procs: &[Proc]) -> QuickAssist {
     let installed = m.reg_subkeys(Hive::User, PACKAGES).map(|v| v.unwrap_or_default().into_iter().find(|k| k.starts_with(PREFIX)));
     let running = procs.iter().filter(|p| p.name.eq_ignore_ascii_case("QuickAssist.exe")).cloned().collect();
-    // One step (`sys::step`, as each saved folder is, RSC3-3): the walk's listings wait at most
+    // One step (`sys::step`, as each saved folder is): the walk's listings wait at most
     // 25 s in all, never `FILE_WAIT` per batch of each folder.
     let (activity, activity_whole) = match m.folders().local_appdata {
         Some(local) => crate::autostart::sys::step(|| newest(m, local.join("Packages").join(FAMILY))),
@@ -49,7 +49,7 @@ pub fn read(m: &dyn Machine, procs: &[Proc]) -> QuickAssist {
 }
 
 /// The newest write time under `root` (Unix seconds), three levels down, at most 5 000 entries,
-/// and whether every folder the walk set out to read was read whole (RSC4-8). A folder not there
+/// and whether every folder the walk set out to read was read whole. A folder not there
 /// (the root included: no app folder) leaves nothing out.
 fn newest(m: &dyn Machine, root: PathBuf) -> (Option<i64>, bool) {
     let mut activity = None;

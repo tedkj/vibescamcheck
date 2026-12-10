@@ -21,7 +21,7 @@ pub struct Input<'a> {
     pub built: &'a Built,
     /// This session's records (done ones are said).
     pub did: Vec<&'a Record>,
-    /// A clean-up's backup of this PC is kept on the stick (RSC12-2: the sheet says so).
+    /// A clean-up's backup of this PC is kept on the stick (the sheet says so).
     pub kept_backup: bool,
     pub list_checked: (i32, u32, u32),
     pub list_stale: bool,
@@ -176,7 +176,7 @@ fn group_title(g: Group, days: i64) -> String {
 }
 
 /// How the task list was read: "every" only when it was read with administrator rights and the
-/// walk read all of it (RSC5-3).
+/// walk read all of it.
 fn tasks_key(b: &Built) -> &'static str {
     if b.tasks_every() {
         "tasks_full"
@@ -309,11 +309,11 @@ fn page(i: &Input, how: Facts) -> String {
     h.push_str(&format!("<h3>{}</h3>\n", html_raw(t("we_found"))));
     let shown: Vec<&Finding> = i.built.findings.iter().filter(|x| !x.kept && x.severity != Severity::Info).collect();
     if !i.built.complete {
-        // Made before every place answered (RSC5-7): never "nothing turned up".
+        // Made before every place answered: never "nothing turned up".
         h.push_str(&format!("<p><b>{}.</b></p>\n", html_raw(t("v_scanning"))));
     }
     if shown.is_empty() {
-        // What turned up is kept on purpose: never "nothing turned up" beside it (SCAMCHECK-1).
+        // What turned up is kept on purpose: never "nothing turned up" beside it.
         let kept_any = i.built.findings.iter().any(|x| x.kept);
         if i.built.complete {
             h.push_str(&format!("<p>{}</p>\n", html_raw(t(if kept_any { "nothing_new_kept" } else { "nothing" }))));
@@ -326,7 +326,7 @@ fn page(i: &Input, how: Facts) -> String {
         }
         h.push_str("</ul>\n");
     }
-    // The verdict's other parts, as the window says them (RSC4-1): a place not read whole is
+    // The verdict's other parts, as the window says them: a place not read whole is
     // never left out next to "what we found". The warning ones in bold, the quiet ones plain.
     for (part, warns) in crate::findings::verdict_parts(i.built) {
         if warns {
@@ -352,7 +352,7 @@ fn page(i: &Input, how: Facts) -> String {
         }
         h.push_str("</ul>\n");
     }
-    // RSC12-2: a copy of the customer's browser data left on the technician's stick is said,
+    // A copy of the customer's browser data left on the technician's stick is said,
     // and when it goes.
     if i.kept_backup {
         h.push_str(&format!("<p>{}</p>\n", html_raw(crate::sheet_text::BACKUP_KEPT)));
@@ -394,7 +394,7 @@ fn page(i: &Input, how: Facts) -> String {
             h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html_raw(t("signed")), html(&out_signed(how, &x.signed))));
         }
         // Command lines leave the window as their shape, other facts with any secret hidden
-        // (SEC-ScamCheck-3, `out_fact`).
+        // (`out_fact`).
         for (k, v) in &x.facts {
             h.push_str(&format!("<tr><td class=\"k\">{}</td><td class=\"v\">{}</td></tr>", html(k), html(&out_fact(how, k, v))));
         }

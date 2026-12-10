@@ -17,7 +17,7 @@
 //! duplex, overlapped, first instance only, byte mode, remote clients rejected, one instance, a
 //! DACL with the current user's SID and elevated Administrators (an administrator's password
 //! typed at the prompt runs the helper as that administrator). Then it relaunches its own exe from its final path
-//! (`GetFinalPathNameByHandleW`, VibeLink R-LINK-1) with `ShellExecuteExW` verb `runas`, the window
+//! (`GetFinalPathNameByHandleW`, as in VibeLink) with `ShellExecuteExW` verb `runas`, the window
 //! as owner: `VibeScamCheck.exe --helper <job> <pipe>`. One UAC prompt per job; declining changes
 //! nothing. The pipe is listening before the launch, so a helper that connects and ends at once
 //! is still seen. Both ends check each other: the client must be the PID ShellExecuteEx returned,
@@ -48,7 +48,7 @@
 //! binding rule): a switch-off to which entry it is, a switch-on to all of what it runs, and none
 //! still bound to `switch::UNBOUND` is sent. A forward change is made by `actions::apply`, never
 //! with the Windows-own task lock lifted, and a forward switch-on is refused before that
-//! (`Seal::fits`, RU-2). Only an item whose `Seal::Undo` passed `records::check_undo` is made as
+//! (`Seal::fits`). Only an item whose `Seal::Undo` passed `records::check_undo` is made as
 //! the app's own Undo (`actions::undo`, `switch::undo`): the one way a task the helper switched off
 //! while its signer was unknown is put back once it reads as Windows' own.
 
@@ -70,7 +70,7 @@ pub const MAX_ITEMS: usize = 64;
 /// The longest result text.
 pub const MAX_TEXT: usize = 512;
 
-/// `Job`, `Job::ALL` and each job's `--helper` name from one list (review RRC-2), so `ALL` can't
+/// `Job`, `Job::ALL` and each job's `--helper` name from one list, so `ALL` can't
 /// miss a job: `from_name`, `from_code` and the tests all go through it. A variant outside the
 /// list does not compile (`name` has no arm for it).
 macro_rules! jobs {
@@ -174,12 +174,12 @@ const CAP_ITEM: usize = 8 + 2 + 1 + 2 + MAX_TEXT + 1 + 4;
 const CAP_UNREAD: usize = 8 + 2 + MAX_TEXT;
 /// The most bytes one job's stream may bring (10 000 tasks of 256 KiB would be 2.5 GB): the
 /// app's memory is bounded whatever the other end does. A PC's tasks take a few MB.
-/// (VibeBoot's BOOT-14.)
+/// (As in VibeBoot.)
 pub const MAX_STREAM: usize = 64 << 20;
 
 /// One item's answer: the outcome; for `service-disable`, what it found; and for a done item, what
 /// the helper could not do with its record, why: a change whose record it could not keep (no undo
-/// as administrator, RU-3), an undo whose record it could not close (RSC-2).
+/// as administrator), an undo whose record it could not close.
 pub type ItemResult = (Outcome, Option<ServiceFound>, Option<String>);
 
 /// An item's tie to the helper's own undo records (`records`).
@@ -195,7 +195,7 @@ pub enum Seal {
 impl Seal {
     /// Whether a job takes this seal for this change: putting back (a service's start type, a
     /// policy) is only ever an undo, taking away only ever a change. A switch is a change only
-    /// when it switches off (RU-2: the app's one forward switch); switching on is only ever an
+    /// when it switches off (the app's one forward switch); switching on is only ever an
     /// undo, which its record binds.
     pub fn fits(self, job: Job, c: &Change) -> bool {
         match (job, self) {
@@ -221,8 +221,8 @@ pub type Sealed = (Change, Seal);
 /// One item, on `m`. An undo only when the helper's own record has exactly it (bound to the
 /// helper's own reading by its direction), done as the app's Undo (`actions::undo`: the one way
 /// the Windows-own task lock lets a task be switched back on, and only here, after its record),
-/// its record closed once it is done (RU-1, RSC-2: used, else deleted, else the answer says why).
-/// A change by `actions::apply` (never the lock lifted), recorded only once it is done (RB9-1: a
+/// its record closed once it is done (used, else deleted, else the answer says why).
+/// A change by `actions::apply` (never the lock lifted), recorded only once it is done (a
 /// refused or failed change leaves no record; one that cannot be written leaves the change done
 /// with no undo as administrator, and the answer says why).
 pub fn item(m: &dyn Machine, c: &Change, seal: &Seal) -> ItemResult {
@@ -477,7 +477,7 @@ impl Decoder {
                         return self.fail(format!("more than {MAX_TASKS} tasks"));
                     }
                 }
-                // Counted apart from the tasks (VibeBoot R-BOOT-5): a note after a full list of
+                // Counted apart from the tasks: a note after a full list of
                 // tasks is not one task too many.
                 Msg::Unread { .. } => {
                     self.unread += 1;
@@ -802,7 +802,7 @@ pub fn execute(m: &dyn Machine, items: &[Sealed]) -> Vec<ItemResult> {
 
 /// The helper's command line, `--helper <job> <pipe>`: the one copy of its shape. The elevated
 /// relaunch passes it (joined with spaces: no part has one) and the pe test starts the exe with
-/// it, so the two can't drift apart (review RRC-1).
+/// it, so the two can't drift apart.
 pub fn args(job: Job, pipe: &str) -> [String; 3] {
     ["--helper".into(), job.name().into(), pipe.into()]
 }
@@ -889,7 +889,7 @@ impl ElevError {
 }
 
 /// Why a job's request was not sent although its helper had connected: `connected` said no (the
-/// journal's lock stayed taken, so the pending records could not go to disk first, F17).
+/// journal's lock stayed taken, so the pending records could not go to disk first).
 pub const NOT_SENT: &str = "the journal was busy, so nothing was sent to the helper; try again";
 
 /// The helper's exit code when it could not open the app's process to check it is VibeScamCheck:
@@ -1125,7 +1125,7 @@ pub mod sys {
         }
     }
 
-    /// The path the elevated helper is started from: this exe's final path (R-LINK-1: the
+    /// The path the elevated helper is started from: this exe's final path (the
     /// elevated token has its own drive letters, so a subst or mapped letter is resolved away).
     pub fn launch_path() -> Option<Vec<u16>> {
         own_exe().map(|p| launch_path_of(&p))
@@ -1727,14 +1727,14 @@ pub mod sys {
                 }
             }
             // What the walk could not read comes over too (the app shows it): at most
-            // MAX_UNREAD notes, counted apart from the tasks (R-BOOT-5).
+            // MAX_UNREAD notes, counted apart from the tasks.
             for text in unread.into_iter().take(MAX_UNREAD) {
                 if !client.send(&Msg::Unread { epoch, text }) {
                     return 5;
                 }
             }
             // Windows' own hidden services, read with administrator rights: the keys this
-            // account is denied by design read here (RSC4-3's Full scan).
+            // account is denied by design read here (the Full scan).
             for (index, own) in crate::unlisted::verdicts(m) {
                 if !client.send(&Msg::Own { epoch, index, own }) {
                     return 5;
@@ -1803,7 +1803,7 @@ pub fn dev_job(args: &[String]) -> i32 {
     let arg = |i: usize| args.get(i).map(String::as_str);
     let m = crate::machine::SystemMachine::new();
     let fresh = sys::random16().unwrap_or([7; 16]);
-    // No item to send: said in the out file, so a step that cannot run says why (RSC3-2).
+    // No item to send: said in the out file, so a step that cannot run says why.
     let none = |why: &str| {
         let _ = std::fs::write(out, format!("nothing sent: {why}"));
         3

@@ -1,4 +1,4 @@
-//! A PE file's own version resource, read through bytes the caller hands over (RSC9-7): so the
+//! A PE file's own version resource, read through bytes the caller hands over: so the
 //! `OriginalFilename` can come from the same open handle as everything else known of the file,
 //! never from a second open by path (`GetFileVersionInfoExW` takes a path only).
 //!

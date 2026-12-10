@@ -12,7 +12,7 @@
 //! journal record keeps that reading (`Read`), so its Undo is bound by its direction too.
 //!
 //! `journal.json` is a state file (`state::Store`), one per app, records per PC (MachineGuid).
-//! It is written under the journal's lock across processes (`store_lock`, F17), and a pending
+//! It is written under the journal's lock across processes (`store_lock`), and a pending
 //! record names the program making its change (`owner`): only a record whose program is gone is
 //! settled at start (`Journal::settle_orphan`).
 
@@ -31,8 +31,8 @@ use std::path::PathBuf;
 pub const MAX_RECORDS: usize = 2_000;
 /// A kept clean-up backup is due once it is this many days old by the clock of the PC doing the
 /// check, and (both, on a stick) the app has started on `BACKUP_OTHER_PCS` other PCs since
-/// (RSC11-2, Ted's call 2026-10-29: `Journal::old_backups`). Due, it is listed at start and
-/// deleted only when the user chooses Delete (RSC12-1, Ted's call 2026-10-29: `Journal::due`).
+/// (Ted's call 2026-10-29: `Journal::old_backups`). Due, it is listed at start and
+/// deleted only when the user chooses Delete (Ted's call 2026-10-29: `Journal::due`).
 pub const BACKUP_DAYS: i64 = 30;
 pub const BACKUP_OTHER_PCS: usize = 3;
 /// What a pending uninstall record of VibeScamCheck-cli.exe says until right before its program is
@@ -197,7 +197,7 @@ pub struct Record {
     /// bound to. None: a change of another kind, or one recorded before it was kept (no Undo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<Read>,
-    /// While pending: the program making the change (pid and start, F26), so nobody else settles
+    /// While pending: the program making the change (pid and start), so nobody else settles
     /// it while that program runs. None once it has an outcome, and in records from before it was
     /// kept; never written when None, so other records keep their old shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,7 +257,7 @@ impl Journal {
             let extra = self.records.len() - MAX_RECORDS;
             let mut dropped = 0;
             // A pending record, or a clean-up whose backup folder is still ours to prune (its
-            // path is only here), is never dropped (SCAMCHECK-10).
+            // path is only here), is never dropped.
             self.records.retain(|x| {
                 let keeps_backup = matches!(&x.change, Change::Clean(d) if d.backup.is_some());
                 if dropped < extra && x.status != Status::Pending && !keeps_backup {
@@ -323,7 +323,7 @@ impl Journal {
     /// journal (the file as read just now, under the journal's lock) still holds it pending and
     /// its writer is gone (`gone` on its owner; a record without one was written before owners
     /// were kept): a record another program is still working on, or one it finished meanwhile,
-    /// is never written over, and one no longer there is not put back (F17). True when replaced.
+    /// is never written over, and one no longer there is not put back. True when replaced.
     pub fn settle_orphan(&mut self, settled: Record, gone: &dyn Fn(&Owner) -> bool) -> bool {
         match self.records.iter_mut().find(|x| x.id == settled.id) {
             Some(x) if x.status == Status::Pending && x.owner.as_ref().is_none_or(gone) => {
@@ -336,14 +336,14 @@ impl Journal {
 
     /// Forget these PCs' records (`kept::stale_pcs`), but a clean-up's that still names its
     /// backup folder (its only name: it stops naming it only once the folder is really gone,
-    /// `cleaner::backup_gone`, SCAMCHECK-10, RSC11-1).
+    /// `cleaner::backup_gone`).
     pub fn forget_pcs(&mut self, pcs: &[String]) {
         let pcs: std::collections::HashSet<&str> = pcs.iter().map(String::as_str).collect();
         self.records.retain(|r| !pcs.contains(r.pc.as_str()) || matches!(&r.change, Change::Clean(d) if d.backup.is_some()));
     }
 
     /// Whether all that is left of `pc` here is clean-ups that still name a backup: a PC dropped
-    /// earlier whose backup could not be deleted (RSC11-3: not said as removed again).
+    /// earlier whose backup could not be deleted (not said as removed again).
     pub fn only_backups(&self, pc: &str) -> bool {
         self.records.iter().filter(|r| r.pc == pc).all(|r| matches!(&r.change, Change::Clean(d) if d.backup.is_some()))
     }
@@ -365,7 +365,7 @@ impl Journal {
         }
     }
 
-    /// The app started on `pc` (RSC11-2): every kept backup another PC made counts it as one of
+    /// The app started on `pc`: every kept backup another PC made counts it as one of
     /// the other PCs since, once, up to `BACKUP_OTHER_PCS`. The app's own order of use, no clock.
     /// Whether any record changed.
     pub fn started_on(&mut self, pc: &str) -> bool {
@@ -384,12 +384,12 @@ impl Journal {
         any
     }
 
-    /// The kept backups due at `now` (RSC11-2, Ted's rules 2026-10-29), any PC's: older than
+    /// The kept backups due at `now` (Ted's rules 2026-10-29), any PC's: older than
     /// `BACKUP_DAYS` by the clock of the PC doing the check, and, on a stick (`portable`), the
     /// app has started on `BACKUP_OTHER_PCS` other PCs since it was kept (`started_on`); both
     /// must hold there. The age compares this PC's clock with the stamp the making PC's clock
     /// wrote, so one wrong clock can make a fresh backup due as soon as the 3 starts are in
-    /// (RSC12-1); nothing is deleted before the user sees its date and age (`due`). Installed,
+    ///; nothing is deleted before the user sees its date and age (`due`). Installed,
     /// there is one PC and one clock: the age alone.
     pub fn old_backups(&self, now: i64, portable: bool) -> Vec<PathBuf> {
         self.records
@@ -399,7 +399,7 @@ impl Journal {
             .collect()
     }
 
-    /// The kept backups to ask about at start (RSC12-1, Ted's call 2026-10-29): those due by
+    /// The kept backups to ask about at start (Ted's call 2026-10-29): those due by
     /// age (`old_backups`) and every one of a PC dropped from the 100 (`dropped`), oldest first.
     /// None is deleted here.
     pub fn due(&self, now: i64, portable: bool, dropped: &std::collections::HashSet<String>) -> Vec<Due> {
@@ -531,7 +531,7 @@ pub fn service_now(m: &dyn crate::autostart::pc::Pc, name: &str) -> Result<(crat
     let borrowed = target.as_ref().is_some_and(|t| t.borrowed());
     // What its command could not establish (nested past `cmdline::MAX_NESTING`, more ends than
     // `cmdline::MAX_TRIES`) is a gap of the reading, as the list's (`scan::service_entry`) and
-    // VibeBoot's `switch::apply` fold it in: off only, so a restore is refused (IN-VibeScamCheck-1/2).
+    // VibeBoot's `switch::apply` fold it in: off only, so a restore is refused.
     let fresh = crate::autostart::run::with_unknown(def::service(m, &s, hosted), target.as_ref().and_then(|t| t.cmd.unknown));
     Ok((s, fresh, target.and_then(|t| t.target), borrowed))
 }

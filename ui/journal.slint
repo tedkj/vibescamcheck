@@ -86,7 +86,7 @@ export component JournalDialog {
     in property <bool> has-backups;
     in property <bool> busy;
     callback picked(string);
-    // A key in the list (X15A11Y-2): the row now picked, -1 for none.
+    // A key in the list: the row now picked, -1 for none.
     callback moved(int) -> int;
     callback undo();
     callback undo-all();
@@ -112,7 +112,7 @@ export component JournalDialog {
             height: min(root.height - 280px, 340px);
             border-width: 1px;
             border-color: fs.has-focus ? Theme.focus : Theme.line;
-            // The list takes the keyboard (X15A11Y-2): Tab reaches it, Up/Down/Home/End pick a
+            // The list takes the keyboard: Tab reaches it, Up/Down/Home/End pick a
             // row (the main tables' way), so one change can be undone without a mouse.
             fs := FocusScope {
                 accessible-role: AccessibleRole.list;

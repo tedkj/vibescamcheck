@@ -167,7 +167,7 @@ pub fn uninstaller(m: &dyn Machine, p: &Installed) -> Result<Uninstaller, String
     let mut prog = c.program.ok_or("its uninstall command names no program")?;
     // A bare or relative name that is not in Windows' own folders would be taken from the
     // current folder (this app's, on a stick anyone's): never started, only a full path.
-    // R-SCAMCHECK-4: a bare `powershell` is Windows PowerShell in its own System32 folder (an
+    // A bare `powershell` is Windows PowerShell in its own System32 folder (an
     // administrator-only folder); winget's alias lives in the user's own folder: refused, said.
     if !prog.is_absolute() {
         let bare = prog.to_string_lossy().to_ascii_lowercase();
@@ -185,7 +185,7 @@ pub fn uninstaller(m: &dyn Machine, p: &Installed) -> Result<Uninstaller, String
         crate::autostart::FileState::Unknown(w) => return Err(format!("its uninstaller could not be checked ({w})")),
         crate::autostart::FileState::NoTarget => return Err("its uninstall command names no program".into()),
     }
-    // R-SCAMCHECK-5: shown as it runs (the program found, quoted, and its arguments), not as the
+    // Shown as it runs (the program found, quoted, and its arguments), not as the
     // entry wrote it: an unquoted path with spaces may start another file.
     Ok(Uninstaller { shown: shown(&prog, &c.args), program: prog, args: c.args })
 }
@@ -213,11 +213,11 @@ pub struct TaskInfo {
     pub hidden: bool,
     /// A Windows program handed someone else's file ("runs x.js through wscript.exe"), or a
     /// command whose run is not established (`unknown`), or a task with any action besides its
-    /// one Exec (`other_actions`): never Windows' own (VibeBoot R-BOOT-1, RSC9-1, RSC10-1).
+    /// one Exec (`other_actions`): never Windows' own.
     pub through: Option<String>,
     /// What its command runs could not be established (`cmdline::Command::unknown`: nested
     /// deeper than `cmdline::MAX_NESTING`, more name ends than `cmdline::MAX_TRIES`), and why:
-    /// said in its Note (IN-VibeScamCheck-1/2), and in `through` too (RSC9-1: too many ends can
+    /// said in its Note, and in `through` too (too many ends can
     /// leave a missing `rundll32` whose argument is a Microsoft DLL, which the signer would call
     /// Microsoft's).
     pub unknown: Option<&'static str>,
@@ -274,7 +274,7 @@ pub fn tasks_all(pc: &dyn Pc, raw: &[TaskRaw]) -> Vec<TaskInfo> {
                         let c = cmdline::resolve(&x, &pc.sys_dirs(), &|p| pc.exists(p));
                         i.command = raw;
                         i.through = crate::autostart::run::through_of(pc, &c);
-                        // What it runs not established: never Windows' own (RSC9-1), folded in
+                        // What it runs not established: never Windows' own, folded in
                         // as `def::bind` folds an entry's gap, so `through` is the one guard.
                         if let Some(why) = c.unknown {
                             i.through.get_or_insert_with(|| why.to_string());
@@ -284,7 +284,7 @@ pub fn tasks_all(pc: &dyn Pc, raw: &[TaskRaw]) -> Vec<TaskInfo> {
                         i.hidden = c.hidden;
                         i.unknown = c.unknown;
                     }
-                    // Every action is judged (RSC10-1): only the one Exec above is established,
+                    // Every action is judged: only the one Exec above is established,
                     // so a task with any other action (a second Exec, a COM handler, a kind not
                     // read) is never Windows' own, through the same one guard.
                     if let Some(why) = other_actions(&def.actions) {
@@ -298,7 +298,7 @@ pub fn tasks_all(pc: &dyn Pc, raw: &[TaskRaw]) -> Vec<TaskInfo> {
         .collect()
 }
 
-/// Why a task's actions are not all established (RSC10-1): only a task whose one action is an
+/// Why a task's actions are not all established: only a task whose one action is an
 /// Exec is judged by its program. None: exactly one Exec.
 pub fn other_actions(actions: &[taskxml::Action]) -> Option<&'static str> {
     match actions {
@@ -372,7 +372,7 @@ pub struct SavedFolder {
     /// More entries were there than were read.
     pub partial: bool,
     /// Of `partial`: the step's wait for listings ran out while the folder still answered (a
-    /// listing came back with fewer entries than asked for), not the cap (RSC3-1).
+    /// listing came back with fewer entries than asked for), not the cap.
     pub slow: bool,
     /// The folder itself could not be read.
     pub error: Option<String>,
