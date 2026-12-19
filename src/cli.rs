@@ -1157,7 +1157,7 @@ struct WindowFiles {
     saved: bool,
 }
 
-fn window_files(svc: &Services, guid: &str) -> WindowFiles {
+fn window_files(svc: &Services, guid: &str, account: &str) -> WindowFiles {
     let local = svc.local_data();
     let mut unreadable = Vec::new();
     let mut note = |name: &'static str, broken: bool| {
@@ -1171,7 +1171,8 @@ fn window_files(svc: &Services, guid: &str) -> WindowFiles {
     note("seen.json", matches!(seen, StateFile::Unreadable));
     let journal: StateFile<Journal> = read_state(svc, &local.join("journal.json"), STATE_CAP);
     note("journal.json", matches!(journal, StateFile::Unreadable));
-    let b = seen.or_default().baseline(guid);
+    // As the signed-in account (its SID) sees this PC's last look: the machine's places and its own.
+    let b = seen.or_default().baseline(guid, account);
     WindowFiles {
         kept: kept.or_default().prints(guid),
         baseline: (!b.known.is_empty() || b.last_look.is_some()).then_some(b),
@@ -2121,7 +2122,7 @@ fn judge(sc: &Scanned, files: &WindowFiles, svc: &Services, now: i64, days: i64,
     let mut shown = {
         let sign = |p: &Path| read_of(p).map(|x| x.0.clone());
         let ident = |p: &Path| read_of(p).and_then(|x| x.1);
-        let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &none, ident: &ident, baseline: files.baseline.as_ref(), local: &local };
+        let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &none, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&masked), local: &local };
         crate::findings::build(&masked, &ctx)
     };
     // Both sides' keys masked alike: a key may hold a profile folder or a name the masker hides.
@@ -2155,7 +2156,7 @@ fn real_build(sc: &Scanned, files: &WindowFiles, svc: &Services, now: i64, days:
     let signs = &sc.signs;
     let sign = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).map(|x| x.0.clone());
     let ident = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).and_then(|x| x.1);
-    let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &files.kept, ident: &ident, baseline: files.baseline.as_ref(), local: &local };
+    let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &files.kept, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&sc.look), local: &local };
     crate::findings::build(&sc.look, &ctx)
 }
 
@@ -2716,7 +2717,7 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
     let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
     // SOFTEN: with VibeScamCheck's own data folder off this PC, the window's files there are
     // never opened: the scan judges with defaults (nothing kept, no last look, no journal).
-    let files = if own { window_files(svc, &guid) } else { WindowFiles { kept: BTreeMap::new(), baseline: None, journal: Journal::default(), unreadable: Vec::new(), saved: false } };
+    let files = if own { window_files(svc, &guid, &m.account().sid) } else { WindowFiles { kept: BTreeMap::new(), baseline: None, journal: Journal::default(), unreadable: Vec::new(), saved: false } };
     let j = judge(&sc, &files, svc, now, a.days, a.private);
     let took = u64::try_from((svc.now_ms)() - started).ok();
     let mut result = scan_json(&j, svc, &files, a, now, took);

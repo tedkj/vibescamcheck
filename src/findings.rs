@@ -337,6 +337,10 @@ pub struct Ctx<'a> {
     /// A file's identity as the signer read it (None: not checked yet, or unreadable).
     pub ident: &'a dyn Fn(&Path) -> Option<FileKey>,
     pub baseline: Option<&'a Baseline>,
+    /// This look read every scheduled task (a Full scan, an elevated shell, a window run as
+    /// administrator): a task the account's own view never listed is then dated by the looks
+    /// that read every task (`Baseline::evidence_every_task`), never as first seen now.
+    pub every_task: bool,
     /// Shift a Unix time to local for showing dates in facts.
     pub local: &'a dyn Fn(i64) -> i64,
 }
@@ -438,7 +442,7 @@ fn entry_dates(ctx: &Ctx, e: &Entry) -> Vec<DateFact> {
     let mut ds = e.dates.clone();
     if let Some(b) = ctx.baseline
         && !e.anonymous()
-        && let Some(d) = b.evidence(&e.key, e.location, ctx.now)
+        && let Some(d) = if ctx.every_task { b.evidence_every_task(&e.key, e.location, ctx.now) } else { b.evidence(&e.key, e.location, ctx.now) }
     {
         ds.push(d);
     }
@@ -469,6 +473,11 @@ pub fn switch_admin(e: &Entry) -> bool {
 }
 
 /// Build everything from the look.
+/// Whether the look's task list is one that read every task (`look::Tasks::full`).
+pub fn every_task(look: &Look) -> bool {
+    matches!(&look.tasks, Some(Ok(t)) if t.full)
+}
+
 pub fn build(look: &Look, ctx: &Ctx) -> Built {
     let mut out: Vec<Finding> = Vec::new();
     let since = ctx.now - ctx.days * 86_400;

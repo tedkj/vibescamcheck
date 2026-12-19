@@ -555,7 +555,7 @@ fn view(svc: &Services, days: i64, private: bool, now: i64) -> Result<View, Fail
     let scratch = Scratch::new(svc, true)?;
     let sc = scan_pc(svc, m.clone(), now, &scratch.0, &mut |_| false);
     let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
-    let files = window_files(svc, &guid);
+    let files = window_files(svc, &guid, &m.account().sid);
     let built = real_build(&sc, &files, svc, now, days);
     let who = Who::of(&*m, &svc.list);
     let since = now - days * 86_400;

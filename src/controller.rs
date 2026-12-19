@@ -232,7 +232,7 @@ pub enum BrowserState {
 /// What a worker brings back.
 pub enum Msg {
     /// `due`: the kept backups to ask about.
-    State { guid: String, user: String, pc_name: String, journal: Journal, kept: Kept, seen: Seen, told: Vec<(String, ToastKind)>, writable: Option<bool>, due: Vec<actions::Due> },
+    State { guid: String, user: String, sid: String, elevated: bool, pc_name: String, journal: Journal, kept: Kept, seen: Seen, told: Vec<(String, ToastKind)>, writable: Option<bool>, due: Vec<actions::Due> },
     Part { epoch: u64, part: Part },
     Signed { epoch: u64, results: Vec<SignedTarget> },
     /// The Full scan's tasks, and its verdicts on Windows' own hidden services (`unlisted::settle`).
@@ -257,6 +257,8 @@ struct BuildIn {
     signs: Arc<HashMap<String, (SignInfo, Option<FileKey>)>>,
     kept: std::collections::BTreeMap<String, crate::kept::Print>,
     baseline: Option<Baseline>,
+    /// The window runs as administrator: its ordinary look reads every task.
+    elevated: bool,
     list: List,
     now: i64,
     days: i64,
@@ -270,7 +272,7 @@ impl BuildIn {
         let ident = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).and_then(|x| x.1);
         let offset = self.offset.clone();
         let local = move |t: i64| t + offset(t);
-        let ctx = FCtx { list: &self.list, sign: &sign, now: self.now, days: self.days, kept: &self.kept, ident: &ident, baseline: self.baseline.as_ref(), local: &local };
+        let ctx = FCtx { list: &self.list, sign: &sign, now: self.now, days: self.days, kept: &self.kept, ident: &ident, baseline: self.baseline.as_ref(), every_task: self.elevated || crate::findings::every_task(&self.look), local: &local };
         crate::findings::build(&self.look, &ctx)
     }
 }
@@ -426,6 +428,10 @@ struct State {
     loaded: bool,
     guid: String,
     user: String,
+    /// The signed-in account's SID: its own places in the seen list are kept under it.
+    sid: String,
+    /// The window runs as administrator (its look reads every task).
+    elevated: bool,
     pc_name: String,
     journal: Journal,
     kept: Kept,
@@ -1477,7 +1483,7 @@ impl App {
     /// One message, as if a worker had brought it.
     pub fn handle(&self, m: Msg) {
         match m {
-            Msg::State { guid, user, pc_name, journal, kept, seen, told, writable, due } => self.state_loaded(guid, user, pc_name, journal, kept, seen, told, writable, due),
+            Msg::State { guid, user, sid, elevated, pc_name, journal, kept, seen, told, writable, due } => self.state_loaded(guid, (user, sid, elevated), pc_name, journal, kept, seen, told, writable, due),
             Msg::Part { epoch, part } => self.part(epoch, part),
             Msg::Signed { epoch, results } => self.signed(epoch, results),
             Msg::FullScan { epoch, result } => self.full_scan_done(epoch, result),
@@ -1630,21 +1636,25 @@ impl App {
             if kept.take_not_ours() {
                 told.push((KEPT_NOT_OURS.to_string(), ToastKind::Error));
             }
-            let user = m.account().name;
+            let account = m.account();
+            let (user, sid) = (account.name, account.sid);
+            let elevated = m.elevated();
             let pc_name = m.computer_name();
-            Msg::State { guid, user, pc_name, journal: journal.current(), kept: kept.current(), seen: sn, told, writable, due }
+            Msg::State { guid, user, sid, elevated, pc_name, journal: journal.current(), kept: kept.current(), seen: sn, told, writable, due }
         });
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn state_loaded(&self, guid: String, user: String, pc_name: String, j: Journal, kept: Kept, seen: Seen, told: Vec<(String, ToastKind)>, writable: Option<bool>, due: Vec<actions::Due>) {
+    fn state_loaded(&self, guid: String, (user, sid, elevated): (String, String, bool), pc_name: String, j: Journal, kept: Kept, seen: Seen, told: Vec<(String, ToastKind)>, writable: Option<bool>, due: Vec<actions::Due>) {
         {
             let mut st = self.st.borrow_mut();
             st.loaded = true;
             st.due = due;
-            st.baseline = seen.baseline(&guid);
+            st.baseline = seen.baseline(&guid, &sid);
             st.guid = guid;
             st.user = user;
+            st.sid = sid;
+            st.elevated = elevated;
             st.pc_name = pc_name;
             st.journal = j;
             st.kept = kept;
@@ -1814,7 +1824,7 @@ impl App {
 
     /// First seen: once per scan, when every place answered and the state files are in.
     fn record_seen(&self) {
-        let (guid, now, keys, answered) = {
+        let (guid, account, now, keys, answered, in_part, full) = {
             let mut st = self.st.borrow_mut();
             if !st.loaded || st.scan.finished.is_none() || st.scan.seen_recorded || st.read_only {
                 return;
@@ -1822,12 +1832,17 @@ impl App {
             st.scan.seen_recorded = true;
             let failed: HashSet<Location> = st.scan.look.failed.iter().map(|(l, _)| *l).collect();
             let answered: Vec<Location> = st.scan.look.answered.iter().copied().filter(|l| !failed.contains(l)).collect();
+            // A window started as administrator reads every task, as a Full scan does.
+            let full = (st.full || st.elevated || crate::findings::every_task(&st.scan.look)) && answered.contains(&Location::LogonTask);
+            // A place with a row that could not be read (a walk cut short ends in one too): it
+            // says what was there, never what went away.
+            let in_part: Vec<Location> = answered.iter().copied().filter(|l| st.scan.look.entries.iter().any(|e| e.location == *l && e.anonymous())).collect();
             // A row with no identity (a task that could not be read at all) is never recorded.
-            (st.guid.clone(), st.scan.finished.unwrap_or(0), st.scan.look.entries.iter().filter(|e| !e.anonymous()).map(|e| e.key.clone()).collect::<Vec<_>>(), answered)
+            (st.guid.clone(), st.sid.clone(), st.scan.finished.unwrap_or(0), st.scan.look.entries.iter().filter(|e| !e.anonymous()).map(|e| e.key.clone()).collect::<Vec<_>>(), answered, in_part, full)
         };
         let seen = self.seen_store.clone();
         let f = move || {
-            seen.change(Arc::new(move |s: &mut Seen| s.record(&guid, now, &keys, &answered)));
+            seen.change(Arc::new(move |s: &mut Seen| if full { s.record_full(&guid, &account, now, &keys, &answered, &in_part) } else { s.record(&guid, &account, now, &keys, &answered, &in_part) }));
         };
         if self.svc.manual {
             f();
@@ -1895,6 +1910,7 @@ impl App {
             signs: st.scan.signs.clone(),
             kept: st.kept.prints(&st.guid),
             baseline: (!st.baseline.known.is_empty() || st.baseline.last_look.is_some()).then(|| st.baseline.clone()),
+            elevated: st.elevated,
             list: self.svc.list.clone(),
             now: self.now(),
             days: st.prefs.days(),
