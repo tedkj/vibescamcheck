@@ -441,9 +441,9 @@ pub fn firefox_apply(p: &Plan, now: i64) -> Result<Done, String> {
     firefox_work(p, now).map(|(d, _)| d)
 }
 
-/// `firefox_apply`, with what was left undone once the sites were saved: from then on the
-/// clean-up is done (its record holds the sites, so its Undo works), and a later step that fails
-/// is said in the note instead.
+/// `firefox_apply`, with what was left undone once the sites were saved and read back: from then
+/// on the clean-up is done (its record holds the sites, so its Undo works), and a user.js step
+/// that fails is said in the note instead.
 fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
     let ms = now * 1000;
     let mut done = Done { browser: p.browser, dir: p.dir.clone(), folder: p.folder.clone(), sites: Vec::new(), default: None, user_js: None, skipped: Vec::new(), backup: None, hashes: Vec::new(), since: Vec::new(), pc_name: None };
@@ -469,8 +469,9 @@ fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
         for s in &done.sites {
             let back: Option<i64> = c.query_row("SELECT permission FROM moz_perms WHERE type = ?1 AND origin = ?2", rusqlite::params![super::firefox::PERM_TYPE, s.key], |r| r.get(0)).ok();
             if back != Some(2) {
-                let note = format!("Firefox: saved, but {} does not read back as blocked{}. Look at Firefox's notification settings.", s.shown, if p.stop_asking { ", and other sites were not stopped from asking" } else { "" });
-                return Ok((done, Some(note)));
+                // Not as the record would say: a failure, and its backup (the files as they were)
+                // is the way back.
+                return Err(format!("saved, but {} does not read back as blocked", s.shown));
             }
         }
     }
