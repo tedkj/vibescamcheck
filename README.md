@@ -38,7 +38,9 @@ the place again right before it acts.
   administrators can write, so an Undo with administrator rights can trust it.
 - Its settings live in `%APPDATA%\com.tedkj.vibescamcheck`, its journal and backups in
   `%LOCALAPPDATA%\com.tedkj.vibescamcheck`. On a USB stick (or with a file named `portable` beside
-  the exe) it keeps everything in a `VibeScamCheck-data` folder next to itself instead.
+  the exe) it keeps everything in a `VibeScamCheck-data` folder next to itself instead. A copy on
+  the drive that holds Windows or your AppData folder is never taken for a stick: only a file
+  named `portable` makes it portable.
 - Two more files sit beside the journal. `seen.json` remembers each startup entry it has seen, with
   when it was first and last seen, so the next look can say what is new. `kept.json` holds the
   findings you marked "Keep on this PC", with their files as they were (path, identity, size and
