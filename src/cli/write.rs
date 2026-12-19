@@ -981,10 +981,20 @@ fn item_id(it: &Item) -> String {
 /// Whether a fresh row is the saved one: the same finding, result and change, its binding reads
 /// included. A switch-off's new bytes carry the moment it is made (Task Manager's form), so of
 /// them only the direction is compared (VibeBoot's rule), and the fresh one is what apply writes.
+/// A clean-up's browser processes come and go by the second (renderers, helpers), so of them only
+/// this is compared: a plan that ends the browser still ends the fresh processes, or none when the
+/// browser was closed since; a plan that ended nothing never ends a browser opened since.
 fn same_row(fresh: &Row, saved: &Row) -> bool {
     let items = match (&fresh.item, &saved.item) {
         (Some(Item::Change { change: Change::Switch(a), read: ra, admin: aa }), Some(Item::Change { change: Change::Switch(b), read: rb, admin: ab })) => {
             a.location == b.location && a.ident == b.ident && a.def == b.def && a.old == b.old && a.new.on() == b.new.on() && ra == rb && aa == ab
+        }
+        (Some(a @ Item::Clean { end: fe, .. }), Some(b @ Item::Clean { end: se, .. })) => {
+            let mut a = a.clone();
+            if let Item::Clean { end, .. } = &mut a {
+                end.clone_from(se);
+            }
+            a == *b && (fe.is_empty() || !se.is_empty())
         }
         (a, b) => a == b,
     };
