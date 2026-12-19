@@ -438,6 +438,9 @@ struct State {
     clean: Option<CleanDlg>,
     clean_seq: u64,
     builds: Builds,
+    /// How many signer answers the build shown was made with, and the build running now.
+    built_signs: usize,
+    building_signs: usize,
     /// Due kept backups not asked about yet (a dialog was open when they came in).
     due: Vec<actions::Due>,
     /// About's install check: its number (an answer for another one does nothing), and while it
@@ -447,10 +450,12 @@ struct State {
 }
 
 impl State {
-    /// The scan finished and the findings built from all of it are in: only then may the
-    /// sheet be saved or the report copied, never from a build made while places were reading.
+    /// The scan finished, every signature is checked and the findings built from all of it are
+    /// in: only then may the sheet be saved or the report copied, never from a build made while
+    /// places were reading or while the signer still had files to answer for (until it has, an
+    /// added program reads as information only and is left out of what the sheet says was found).
     fn report_ready(&self) -> bool {
-        self.scan.finished.is_some() && self.built.complete
+        self.scan.finished.is_some() && self.built.complete && self.scan.signs_pending() == 0 && self.built_signs == self.scan.signed_count()
     }
 }
 
@@ -1904,7 +1909,9 @@ impl App {
     fn request_build(&self) -> bool {
         if self.svc.manual {
             let b = self.build_input().run();
-            self.st.borrow_mut().built = b;
+            let mut st = self.st.borrow_mut();
+            st.built = b;
+            st.built_signs = st.scan.signed_count();
             return true;
         }
         if self.st.borrow_mut().builds.request() {
@@ -1928,6 +1935,10 @@ impl App {
             (st.builds.start(), st.scan.epoch)
         };
         let input = self.build_input();
+        {
+            let mut st = self.st.borrow_mut();
+            st.building_signs = st.scan.signed_count();
+        }
         self.bg(move || Msg::Built { seq, epoch, built: Box::new(input.run()) });
     }
 
@@ -1938,6 +1949,7 @@ impl App {
             let show = show && epoch == st.scan.epoch;
             if show {
                 st.built = built;
+                st.built_signs = st.building_signs;
             }
             (show, again)
         };
