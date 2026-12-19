@@ -438,6 +438,13 @@ fn read_text(p: &Path) -> Result<Option<String>, String> {
 /// Clean a Firefox profile at `now` (Unix seconds): one transaction for the sites, our line in
 /// user.js for "stop asking".
 pub fn firefox_apply(p: &Plan, now: i64) -> Result<Done, String> {
+    firefox_work(p, now).map(|(d, _)| d)
+}
+
+/// `firefox_apply`, with what was left undone once the sites were saved: from then on the
+/// clean-up is done (its record holds the sites, so its Undo works), and a later step that fails
+/// is said in the note instead.
+fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
     let ms = now * 1000;
     let mut done = Done { browser: p.browser, dir: p.dir.clone(), folder: p.folder.clone(), sites: Vec::new(), default: None, user_js: None, skipped: Vec::new(), backup: None, hashes: Vec::new(), since: Vec::new(), pc_name: None };
     if !p.sites.is_empty() {
@@ -462,13 +469,19 @@ pub fn firefox_apply(p: &Plan, now: i64) -> Result<Done, String> {
         for s in &done.sites {
             let back: Option<i64> = c.query_row("SELECT permission FROM moz_perms WHERE type = ?1 AND origin = ?2", rusqlite::params![super::firefox::PERM_TYPE, s.key], |r| r.get(0)).ok();
             if back != Some(2) {
-                return Err(format!("saved, but {} does not read back as blocked", s.shown));
+                let note = format!("Firefox: saved, but {} does not read back as blocked{}. Look at Firefox's notification settings.", s.shown, if p.stop_asking { ", and other sites were not stopped from asking" } else { "" });
+                return Ok((done, Some(note)));
             }
         }
     }
     if p.stop_asking {
+        let saved = !done.sites.is_empty();
+        let left = |done: Done, e: String| if saved { Ok((done, Some(format!("Firefox: the sites were blocked, but other sites were not stopped from asking: {e}.")))) } else { Err(e) };
         let uj = p.dir.join("user.js");
-        let existing = read_text(&uj).map_err(|e| format!("user.js could not be read ({e}): the default was not changed"))?;
+        let existing = match read_text(&uj) {
+            Ok(x) => x,
+            Err(e) => return left(done, format!("user.js could not be read ({e}): the default was not changed")),
+        };
         if super::firefox::pref_value(existing.as_deref().unwrap_or("")) != Some(2) {
             let prefs_js_before = read_text(&p.dir.join("prefs.js")).ok().flatten().and_then(|t| super::firefox::pref_value(&t));
             let mut body = existing.clone().unwrap_or_default();
@@ -477,15 +490,21 @@ pub fn firefox_apply(p: &Plan, now: i64) -> Result<Done, String> {
             }
             body.push_str(USER_JS_LINE);
             body.push_str("\r\n");
-            replace_file(&uj, body.as_bytes(), "vsc")?;
-            if read_text(&uj).ok().flatten().is_none_or(|t| !t.contains(USER_JS_LINE)) {
-                return Err("user.js was written, but does not read back".into());
+            if let Err(e) = replace_file(&uj, body.as_bytes(), "vsc") {
+                return left(done, e);
             }
-            done.user_js = Some(UserJs { created: existing.is_none(), line: USER_JS_LINE.into(), prefs_js_before });
-            done.default = Some(DefaultChange { old: existing.as_deref().and_then(super::firefox::pref_value).map(|n| n.to_string()), new: 2 });
+            let ours = (UserJs { created: existing.is_none(), line: USER_JS_LINE.into(), prefs_js_before }, DefaultChange { old: existing.as_deref().and_then(super::firefox::pref_value).map(|n| n.to_string()), new: 2 });
+            if read_text(&uj).ok().flatten().is_none_or(|t| !t.contains(USER_JS_LINE)) {
+                // It may be there after all: recorded as written, so Undo takes it out if it is.
+                done.user_js = Some(ours.0);
+                done.default = Some(ours.1);
+                return left(done, "user.js was written, but does not read back".into());
+            }
+            done.user_js = Some(ours.0);
+            done.default = Some(ours.1);
         }
     }
-    Ok(done)
+    Ok((done, None))
 }
 
 /// Undo a Firefox clean-up: rows still at block with our time go back; our user.js line goes;
@@ -542,11 +561,12 @@ pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
     Ok(u)
 }
 
-/// Apply a plan to its browser.
-pub fn apply(p: &Plan, now: i64, owner: &str) -> Result<Done, String> {
+/// Apply a plan to its browser: what was done, and a note of what was left undone once the
+/// sites were saved (Firefox's "stop asking", made after them).
+pub fn apply(p: &Plan, now: i64, owner: &str) -> Result<(Done, Option<String>), String> {
     match p.browser {
-        Kind::Firefox => firefox_apply(p, now),
-        _ => chromium_apply(p, now, owner),
+        Kind::Firefox => firefox_work(p, now),
+        _ => chromium_apply(p, now, owner).map(|d| (d, None)),
     }
 }
 

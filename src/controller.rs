@@ -1028,7 +1028,7 @@ impl Ctx {
             }
         };
         match r {
-            Ok(mut dn) => {
+            Ok((mut dn, left)) => {
                 dn.backup = Some(dest.clone());
                 dn.hashes = hashes;
                 dn.pc_name = pc_name;
@@ -1037,6 +1037,7 @@ impl Ctx {
                 rec.status = Status::Done;
                 self.write(&rec);
                 let mut notes = if skipped.is_empty() { Vec::new() } else { vec![format!("{} changed since the scan and was left as it is: {}", crate::text::count(skipped.len(), "site", "sites"), skipped.join(", "))] };
+                notes.extend(left);
                 drop_backup(&mut rec, &mut notes);
                 self.write(&rec);
                 item.change = rec.change.clone();

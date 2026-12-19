@@ -1664,7 +1664,7 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
             let moved = !still(held);
             match applied {
                 Ok(_) if moved => Made { status: Status::Failed(format!("{PROFILE_MOVED}: the change was made, look at the browser's notification settings")), change: None, seal: None, note: None },
-                Ok(mut dn) => {
+                Ok((mut dn, left)) => {
                     dn.backup = Some(dest.clone());
                     dn.hashes = hashes.clone();
                     if let Change::Clean(was) = &rec.change {
@@ -1673,7 +1673,11 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
                     let skipped = (!dn.skipped.is_empty()).then(|| format!("{} changed since the scan and was left as it is: {}", crate::text::count(dn.skipped.len(), "site", "sites"), dn.skipped.join(", ")));
                     let mut c = Change::Clean(dn);
                     let kept = drop_backup(&mut c);
-                    Made { status: Status::Done, change: Some(c), seal: None, note: kept.or(skipped) }
+                    let note = match (kept.or(skipped), left) {
+                        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+                        (a, b) => a.or(b),
+                    };
+                    Made { status: Status::Done, change: Some(c), seal: None, note }
                 }
                 Err(e) => {
                     let kept = !cleaner::unchanged(plan, hashes);
