@@ -2480,13 +2480,18 @@ impl App {
                     self.toast(&format!("{}: nothing to switch (it is off already, its switch has a form VibeScamCheck does not touch, or what it runs could not be read).", f.what), ToastKind::Info, None);
                     return;
                 }
-                // Queued ones toggle (pressing again takes them back); the rest run at once.
-                let all_queued = changes.iter().filter(|(c, _)| c.job().is_some()).all(|(c, _)| self.queued_for(&f.key, c)) && changes.iter().any(|(c, _)| c.job().is_some());
+                // Queued ones toggle (pressing again takes them back); the rest run at once (a
+                // task of the user's own too, as its "Switch off" says).
+                let changes: Vec<_> = {
+                    let st = self.st.borrow();
+                    changes.into_iter().map(|(c, r)| (c.route(&st.scan.look.entries), c, r)).collect()
+                };
+                let all_queued = changes.iter().filter(|(j, ..)| j.is_some()).all(|(_, c, _)| self.queued_for(&f.key, c)) && changes.iter().any(|(j, ..)| j.is_some());
                 let mut direct = Vec::new();
                 {
                     let mut st = self.st.borrow_mut();
-                    for (change, read) in changes {
-                        match change.job() {
+                    for (job, change, read) in changes {
+                        match job {
                             Some(job) => {
                                 if all_queued {
                                     st.queue.retain(|q| !(q.key == f.key && q.change == change));
@@ -3036,9 +3041,8 @@ impl App {
                 }
                 let item = Item { key: r.key.clone(), name: r.name.clone(), change: change.clone(), undo_of: Some(id.clone()), read: None };
                 // A task of the user's own goes direct; every other task through the helper.
-                let own_task = matches!(&change, Change::Switch(req) if req.location == Location::LogonTask && st.scan.look.entries.iter().find(|e| matches!(&e.ident, crate::autostart::Ident::Task { .. }) && e.ident == req.ident).and_then(|e| e.task.as_ref()).is_some_and(|t| t.own));
-                match change.job() {
-                    Some(job) if !own_task => match admin.iter_mut().find(|(j, v)| *j == job && v.len() < crate::helper::MAX_ITEMS) {
+                match change.route(&st.scan.look.entries) {
+                    Some(job) => match admin.iter_mut().find(|(j, v)| *j == job && v.len() < crate::helper::MAX_ITEMS) {
                         Some((_, v)) => v.push(item),
                         None => admin.push((job, vec![item])),
                     },

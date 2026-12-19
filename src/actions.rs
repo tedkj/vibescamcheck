@@ -160,6 +160,15 @@ impl Change {
             _ => None,
         }
     }
+
+    /// The administrator job this change goes to on this PC, `entries` as last read: none for a
+    /// switch of a task of the user's own, which the app makes itself (`findings::switch_admin`),
+    /// both ways.
+    pub fn route(&self, entries: &[crate::autostart::Entry]) -> Option<crate::helper::Job> {
+        let own_task = matches!(self, Change::Switch(req) if req.location == crate::autostart::Location::LogonTask
+            && entries.iter().find(|e| matches!(&e.ident, crate::autostart::Ident::Task { .. }) && e.ident == req.ident).and_then(|e| e.task.as_ref()).is_some_and(|t| t.own));
+        if own_task { None } else { self.job() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
