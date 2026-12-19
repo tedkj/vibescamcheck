@@ -160,11 +160,8 @@ A real run (on an empty data folder):
     "unreadable": [],
     "withheld": [
       "account_names",
-      "account_emails",
       "browser_profile_names",
-      "profile_folders",
-      "older_notification_sites",
-      "task_authors"
+      "profile_folders"
     ]
   }
 }
