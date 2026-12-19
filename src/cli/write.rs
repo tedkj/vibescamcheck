@@ -1803,7 +1803,11 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
         let mut finished: Vec<Record> = Vec::new();
         for (k, (g, rec)) in go.iter().zip(&recs).enumerate() {
             let (status, change) = match (&g.change, g.admin) {
-                (Change::CleanUndo { .. }, _) => clean_undo(&*w, g.forward, rec),
+                (Change::CleanUndo { .. }, _) => {
+                    let (status, change, note) = clean_undo(&*w, g.forward, rec);
+                    notes.extend(note);
+                    (status, change)
+                }
                 (c, Some(id)) => {
                     let (o, found, unclosed) = crate::helper::item(&*w, c, &crate::helper::Seal::Undo(id));
                     if let (Outcome::Done, Some(why)) = (&o, unclosed) {
@@ -1853,25 +1857,29 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
     Done_ { result: Some(result), error: err }
 }
 
-/// A clean-up's undo (the window's `Ctx::clean_undo`): the browser closed, then the inverse edit.
-fn clean_undo(m: &dyn Machine, of: &Record, rec: &Record) -> (Status, Option<Change>) {
-    let Change::Clean(dn) = &of.change else { return (Status::Failed("not a clean-up".into()), None) };
+/// A clean-up's undo (the window's `Ctx::clean_undo`): the browser closed, then the inverse edit;
+/// with the window's note when the browser's default for other sites changed since and was left.
+fn clean_undo(m: &dyn Machine, of: &Record, rec: &Record) -> (Status, Option<Change>, Option<String>) {
+    let Change::Clean(dn) = &of.change else { return (Status::Failed("not a clean-up".into()), None, None) };
     match browser_state(m, dn.browser, &dn.dir) {
         BrowserState::Closed => {}
-        BrowserState::Running(..) => return (Status::Failed(format!("{} is running: close it, then undo", dn.browser.name())), None),
-        BrowserState::Unknown => return (Status::Failed(format!("whether {} runs could not be told", dn.browser.name())), None),
+        BrowserState::Running(..) => return (Status::Failed(format!("{} is running: close it, then undo", dn.browser.name())), None, None),
+        BrowserState::Unknown => return (Status::Failed(format!("whether {} runs could not be told", dn.browser.name())), None, None),
     }
     let held = match m.may_write_profile(&dn.dir).and_then(|()| hold_profile(&dn.dir).map_err(str::to_string)) {
         Ok(h) => h,
-        Err(e) => return (Status::Failed(e), None),
+        Err(e) => return (Status::Failed(e), None, None),
     };
     let undone = cleaner::undo(dn, &id6(&rec.id));
     if !still(&held) {
-        return (Status::Failed(format!("{PROFILE_MOVED}: look at the browser's notification settings")), None);
+        return (Status::Failed(format!("{PROFILE_MOVED}: look at the browser's notification settings")), None, None);
     }
     match undone {
-        Ok(u) => (Status::Done, Some(Change::CleanUndo { left: u.left, restored: u.restored })),
-        Err(e) => (Status::Failed(e), None),
+        Ok(u) => {
+            let note = (u.default == Some(false)).then(|| format!("{}'s default for other sites changed since: left as it is.", dn.browser.name()));
+            (Status::Done, Some(Change::CleanUndo { left: u.left, restored: u.restored }), note)
+        }
+        Err(e) => (Status::Failed(e), None, None),
     }
 }
 
