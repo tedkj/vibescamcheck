@@ -59,6 +59,8 @@ pub struct FakeMachine {
     pub recycle_error: Mutex<Option<String>>,
     pub run_error: Mutex<Option<String>>,
     pub fail_writes: Mutex<Option<String>>,
+    /// A stop request that is not obeyed in time: the service keeps running.
+    pub stop_error: Mutex<Option<String>>,
     /// The helper's own undo records (HKLM on a real PC), by id.
     pub undo_records: Mutex<HashMap<String, Vec<u8>>>,
     /// The undo records cannot be read or written (or are not trusted).
@@ -120,6 +122,7 @@ impl FakeMachine {
             recycle_error: Default::default(),
             run_error: Default::default(),
             fail_writes: Default::default(),
+            stop_error: Default::default(),
             undo_records: Default::default(),
             undo_records_broken: Default::default(),
             undo_record_fails: Default::default(),
@@ -530,6 +533,9 @@ impl Machine for FakeMachine {
 
     fn service_stop(&self, name: &str, _wait: Duration) -> Result<bool, String> {
         self.write(format!("stop {name}"))?;
+        if let Some(e) = self.stop_error.lock().unwrap().clone() {
+            return Err(e);
+        }
         let Some(mut s) = self.pc.service(name)? else { return Err("The specified service does not exist as an installed service.".into()) };
         let ran = s.state != 1;
         s.state = 1;

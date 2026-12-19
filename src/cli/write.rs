@@ -1531,6 +1531,12 @@ type Backup = (PathBuf, Vec<(String, String)>, cleaner::Plan, Held);
 /// One item's own work, after its pending record is on disk, as the window's `Ctx` does it.
 fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option<&Backup>, now: i64) -> Made {
     let plain = |status: Status| Made { status, change: None, seal: None, note: None };
+    // A service that ran and did not stop when asked: said, in the window's words, so a row that
+    // reads done is not taken for a tool that is off now.
+    let still_runs = |c: &Change, found: Option<actions::ServiceFound>| match (c, found) {
+        (Change::ServiceDisable { .. }, Some(f)) if f.ran && !f.stopped => Some(format!("{}: it did not stop within 20 s, but it will not start again (Disabled).", rec.name)),
+        _ => None,
+    };
     match it {
         Item::Change { change, admin: false, .. } => {
             let (o, found) = actions::apply(w, change);
@@ -1538,7 +1544,8 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
             if let (Change::ServiceDisable { ran, .. }, Some(f)) = (&mut c, found) {
                 *ran = Some(f.ran);
             }
-            Made { status: status_of(&o), change: Some(c), seal: None, note: None }
+            let note = still_runs(&c, found);
+            Made { status: status_of(&o), change: Some(c), seal: None, note }
         }
         Item::Change { change, admin: true, .. } => {
             // The helper's own job, in this already elevated process: the change, then its
@@ -1552,6 +1559,10 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
             let (seal, note) = match (&o, unkept) {
                 (Outcome::Done, Some(why)) => (Some(crate::records::UNKEPT.to_string()), Some(format!("{}: done, but the record that lets it be undone as administrator could not be kept ({})", rec.name, crate::text::app_words(&why)))),
                 _ => (None, None),
+            };
+            let note = match (still_runs(&c, found), note) {
+                (Some(a), Some(b)) => Some(format!("{a} {b}")),
+                (a, b) => a.or(b),
             };
             Made { status: status_of(&o), change: Some(c), seal, note }
         }
