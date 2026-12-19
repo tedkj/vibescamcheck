@@ -2721,6 +2721,12 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
     let j = judge(&sc, &files, svc, now, a.days, a.private);
     let took = u64::try_from((svc.now_ms)() - started).ok();
     let mut result = scan_json(&j, svc, &files, a, now, took);
+    // Stopped while the signers ran: every place was read, but some files were never checked
+    // (an unsigned one would read as information), so the scan is not complete.
+    let complete = j.built.complete && !sc.stopped;
+    if !complete {
+        result.set("complete", false);
+    }
     result.set("moved", J::Arr(moved_folders(&*m)));
     if !own {
         let summary = result.get("summary").and_then(J::as_str).unwrap_or_default().to_string();
@@ -2728,10 +2734,11 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
         result.set("saved_state", false);
     }
     let mut error = None;
+    let short = if j.built.complete { "The scan was stopped before every file's signature was checked" } else { "The scan did not read every place" };
     if let Some(out) = call.file("--sheet") {
         let shown = out.path.shown();
-        if !j.built.complete {
-            error = Some(Failure::new("partial", "The scan did not read every place, so the customer sheet was not written.").with_state("scan_incomplete").with_path(&shown));
+        if !complete {
+            error = Some(Failure::new("partial", format!("{short}, so the customer sheet was not written.")).with_state("scan_incomplete").with_path(&shown));
         } else {
             match call.write("--sheet", sheet_html(&j, svc, &*m, &files, &guid, a, now).as_bytes()) {
                 Ok(()) => result.set("sheet", obj! { "path" => core::lossy_os(shown.as_os_str()).0 }),
@@ -2741,8 +2748,8 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
     }
     if let Some(out) = call.file("--report") {
         let shown = out.path.shown();
-        if !j.built.complete {
-            core::add_failure(&mut error, "--report", Failure::new("partial", "The scan did not read every place, so the technician's report was not written.").with_state("scan_incomplete").with_path(&shown));
+        if !complete {
+            core::add_failure(&mut error, "--report", Failure::new("partial", format!("{short}, so the technician's report was not written.")).with_state("scan_incomplete").with_path(&shown));
         } else {
             match call.write("--report", sheet_page(&j, svc, &*m, &files, &guid, a, now, true).as_bytes()) {
                 Ok(()) => result.set("report", obj! { "path" => core::lossy_os(shown.as_os_str()).0 }),
