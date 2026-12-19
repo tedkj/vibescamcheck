@@ -3152,6 +3152,7 @@ impl App {
             list_checked: self.svc.list.checked,
             list_stale: self.svc.list.stale(self.now()),
             hidden_tasks: st.hidden_tasks,
+            not_checked: None,
             version: crate::VERSION,
             local,
         }

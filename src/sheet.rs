@@ -26,6 +26,9 @@ pub struct Input<'a> {
     pub list_checked: (i32, u32, u32),
     pub list_stale: bool,
     pub hidden_tasks: Option<usize>,
+    /// The command line's: what its scan did not look at, in its own neutral words (reads Windows
+    /// would not allow, online-only cloud files, drives it does not open). The window has none.
+    pub not_checked: Option<&'a str>,
     pub version: &'a str,
     /// Shift Unix seconds to local seconds.
     pub local: &'a dyn Fn(i64) -> i64,
@@ -109,6 +112,8 @@ pub fn sentence(fd: &Finding) -> String {
         About::Antivirus => t("antivirus").to_string(),
         About::Unread { name, place } => f("startup_unread", &[&q(name), place]),
         About::FarProfile { browser, profile, share } => f(if *share { "profile_far" } else { "profile_odd" }, &[browser.name(), &q(profile)]),
+        About::Redirected { path } => f("redirected", &[&q(path)]),
+        About::RedirectedMore { count } => f("redirected_more", &[&count.to_string()]),
     }
 }
 
@@ -418,6 +423,9 @@ fn page(i: &Input, how: Facts) -> String {
     if let Some(n) = i.hidden_tasks.filter(|n| *n > 0) {
         h.push_str(&format!("<li>{}</li>", html_raw(&f("hidden_tasks", &[&n.to_string()]))));
     }
+    if let Some(w) = i.not_checked.filter(|w| !w.is_empty()) {
+        h.push_str(&format!("<li>{}</li>", html(w)));
+    }
     if i.built.microsoft > 0 {
         h.push_str(&format!("<li>{}</li>", html_raw(&f("microsoft", &[&i.built.microsoft.to_string()]))));
     }
@@ -481,6 +489,9 @@ fn report(i: &Input, how: Facts) -> String {
     s.push_str(&format!("{}\n", t(tasks_key(i.built))));
     if let Some(n) = i.hidden_tasks.filter(|n| *n > 0) {
         s.push_str(&format!("{}\n", f("hidden_tasks", &[&n.to_string()])));
+    }
+    if let Some(w) = i.not_checked.filter(|w| !w.is_empty()) {
+        s.push_str(&format!("{w}\n"));
     }
     if i.built.microsoft > 0 {
         s.push_str(&format!("{}\n", f("microsoft", &[&i.built.microsoft.to_string()])));

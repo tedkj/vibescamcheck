@@ -86,6 +86,11 @@ pub enum About {
     /// A browser profile not on a drive of this PC: not read; on a share or a network
     /// drive (`share`), else at a path of an unusual form.
     FarProfile { browser: Kind, profile: String, share: bool },
+    /// The command line's own: where a program, a shortcut, a download or a profile folder should
+    /// be, a link, a share or a name Windows would change, so it was not opened (`path` as shown).
+    Redirected { path: String },
+    /// The command line's own: this many more such places, past the ones listed one by one.
+    RedirectedMore { count: usize },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

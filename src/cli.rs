@@ -264,7 +264,7 @@ const ITEM_WHY_VALUES: &[&str] = &[
 /// What an applied or undone row came to.
 const DONE_VALUES: &[&str] = &["done", "not_done", "unchanged"];
 /// What `keep` did with a key.
-const KEEP_VALUES: &[&str] = &["kept", "kept_new_state", "unkept", "already", "not_kept", "not_found", "masked_not_found", "ambiguous"];
+const KEEP_VALUES: &[&str] = &["kept", "kept_new_state", "unkept", "already", "not_kept", "not_found", "masked_not_found", "ambiguous", "not_offered"];
 /// The notes of the writer's commands (help, once per command).
 const WRITE_NOTE: &str = "Every change is the window's own for that finding (its engine, its checks right before the write, its read back), journaled first in the window's journal under the lock the window takes too: a change whose record cannot be written first is not made, and a command killed half way leaves pending records that recover, the next plan, apply or undo, or the window settles by what is there. The window's Undo takes back a command-line batch, and undo here takes back a window session.";
 
@@ -2421,15 +2421,21 @@ fn redirected_sentence(n: u64) -> String {
 /// The summary's last sentences, neutral counts: reads Windows would not allow (or of no full
 /// path), online-only cloud files not downloaded, items on a drive the command line does not open.
 fn neutral_sentences(access: u64, cloud: u64, drive: u64) -> String {
+    neutral_sentences_with(access, cloud, drive, " (not_checked says which)")
+}
+
+/// `neutral_sentences` with what points at the list: the JSON's names its `not_checked`, the
+/// sheet and the report have no such list and say nothing more.
+fn neutral_sentences_with(access: u64, cloud: u64, drive: u64, which: &str) -> String {
     let mut out = Vec::new();
     if access > 0 {
-        out.push(format!("{} Windows would not let it look at, or that name no full path, {} left out (not_checked says which).", crate::text::count(access as usize, "item", "items"), if access == 1 { "was" } else { "were" }));
+        out.push(format!("{} Windows would not let it look at, or that name no full path, {} left out{which}.", crate::text::count(access as usize, "item", "items"), if access == 1 { "was" } else { "were" }));
     }
     if cloud > 0 {
-        out.push(format!("{} online-only cloud {} not downloaded (not_checked says which).", cloud, if cloud == 1 { "file was" } else { "files were" }));
+        out.push(format!("{} online-only cloud {} not downloaded{which}.", cloud, if cloud == 1 { "file was" } else { "files were" }));
     }
     if drive > 0 {
-        out.push(format!("{} on a drive VibeScamCheck's command line does not open (not_checked says which).", if drive == 1 { "1 item is".to_string() } else { format!("{drive} items are") }));
+        out.push(format!("{} on a drive VibeScamCheck's command line does not open{which}.", if drive == 1 { "1 item is".to_string() } else { format!("{drive} items are") }));
     }
     out.join(" ")
 }
@@ -2466,7 +2472,7 @@ fn redirected_findings(refused: &[readonly::Item], mk: &Masker, taken: &std::col
     let mut seen = std::collections::HashSet::new();
     let mut rest: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut rest_share = false;
-    let finding = |key: String, what: String, facts: Vec<(String, String)>, chip: &str, place: &str, file: Option<String>| {
+    let finding = |key: String, what: String, facts: Vec<(String, String)>, chip: &str, place: &str, file: Option<String>, more: usize| {
         // None: the window offers no action for it (written as a shorthand field).
         let actions = Vec::new();
         Finding {
@@ -2482,7 +2488,7 @@ fn redirected_findings(refused: &[readonly::Item], mk: &Masker, taken: &std::col
             facts,
             actions,
             chips: vec![(chip.into(), 2)],
-            about: crate::findings::About::Unread { name: what, place: place.into() },
+            about: if place == "more" { crate::findings::About::RedirectedMore { count: more } } else { crate::findings::About::Redirected { path: what } },
             print: Print { files: file.into_iter().map(|path| crate::kept::FilePrint { path, id: None, size: None, signer: None }).collect(), ..Print::default() },
             changed: None,
         }
@@ -2501,15 +2507,23 @@ fn redirected_findings(refused: &[readonly::Item], mk: &Masker, taken: &std::col
         }
         let shown = crate::text::clean(&mk.text(&i.path.to_string_lossy()));
         let facts = vec![("Path".into(), shown.clone()), ("Read".into(), i.read.into()), ("Reason".into(), i.reason.into())];
-        out.push(finding(key, shown.clone(), facts, chip_of(share), i.reason, Some(shown)));
+        out.push(finding(key, shown.clone(), facts, chip_of(share), i.reason, Some(shown), 0));
     }
     if !rest.is_empty() {
         let more: usize = rest.values().sum();
         let kinds = rest.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", ");
         let facts = vec![("More".into(), more.to_string()), ("Kinds".into(), kinds)];
-        out.push(finding("more".into(), format!("{more} more places that lead somewhere else"), facts, chip_of(rest_share), "more", None));
+        out.push(finding("more".into(), format!("{more} more places that lead somewhere else"), facts, chip_of(rest_share), "more", None, more));
     }
     out
+}
+
+/// The scan's findings of refused reads (`redirected_findings`), from what its gates refused: the
+/// same for the JSON, the sheet and the report.
+fn redirected_of(j: &Judged, svc: &Services) -> Vec<Finding> {
+    let (refused, _) = svc.not_checked.items();
+    let taken: std::collections::HashSet<String> = j.built.findings.iter().flat_map(|f| f.print.files.iter().map(|fp| fp.path.to_lowercase())).collect();
+    redirected_findings(&refused, &j.mk, &taken)
 }
 
 /// The person's folders the scan reads that a junction moved to another place on this PC
@@ -2536,8 +2550,7 @@ fn scan_json(j: &Judged, svc: &Services, files: &WindowFiles, a: &ScanArgs, now:
     }
     // Where a file was really read when that is another place, by the same key.
     let read_at: HashMap<String, String> = svc.not_checked.reads_at().into_iter().map(|(p, at)| (shown_key(mk, &p), at.to_string_lossy().into_owned())).collect();
-    let taken: std::collections::HashSet<String> = b.findings.iter().flat_map(|f| f.print.files.iter().map(|fp| fp.path.to_lowercase())).collect();
-    let extra = redirected_findings(&refused, mk, &taken);
+    let extra = redirected_of(j, svc);
     let mut rows: Vec<&Finding> = b.findings.iter().chain(extra.iter()).collect();
     // The most serious first, so --limit cuts information, never an important finding.
     rows.sort_by_key(|f| (f.kept, f.severity));
@@ -2638,6 +2651,13 @@ fn sheet_page(j: &Judged, svc: &Services, m: &dyn Machine, files: &WindowFiles, 
     let did = sheet_did(&files.journal, guid, now, &j.mk);
     let tech = tech_line(svc);
     let pc = m.computer_name();
+    // The findings of refused reads are the scan's findings too: on the page and in the report
+    // as in the JSON, so a scan whose only sign is one never reads as "nothing turned up".
+    let mut built = j.built.clone();
+    built.findings.extend(redirected_of(j, svc));
+    crate::findings::sort(&mut built.findings);
+    let by = svc.not_checked.counts();
+    let neutral = neutral_sentences_with(by.access as u64, by.cloud as u64, by.drive as u64, "");
     let input = crate::sheet::Input {
         pc_name: &pc,
         user: &user,
@@ -2646,12 +2666,13 @@ fn sheet_page(j: &Judged, svc: &Services, m: &dyn Machine, files: &WindowFiles, 
         // The customer's name is the caller's, as given: it goes in after the page is masked.
         customer: a.customer.as_deref().filter(|c| !c.trim().is_empty() && !report).map(|_| CUSTOMER_TOKEN),
         tech: tech.as_deref(),
-        built: &j.built,
+        built: &built,
         did: did.iter().collect(),
         kept_backup: svc.setup.portable.is_some() && !files.journal.backups(guid).is_empty(),
         list_checked: svc.list.checked,
         list_stale: svc.list.stale(now),
         hidden_tasks: None,
+        not_checked: Some(&neutral),
         version: crate::VERSION,
         local: &local,
     };

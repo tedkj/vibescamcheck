@@ -573,6 +573,11 @@ fn find<'a>(v: &'a View, given: &str) -> Result<&'a Finding, &'static str> {
     if let Some(f) = v.built.findings.iter().find(|f| f.key == given) {
         return Ok(f);
     }
+    // The scan's own finding of a place it did not open (its key starts `redirected|`): a key
+    // scan printed, but nothing the window's findings hold, so there is nothing to keep or change.
+    if given.starts_with("redirected|") {
+        return Err("not_offered");
+    }
     let mut hits = v.built.findings.iter().filter(|f| cut_chars(&v.np.text(&f.key), KEY_CAP).0 == given);
     match (hits.next(), hits.next()) {
         (Some(f), None) => Ok(f),
@@ -606,7 +611,7 @@ struct Opts<'a> {
 fn rows_for(v: &View, given: &str, o: &Opts) -> Vec<Row> {
     let f = match find(v, given) {
         Ok(f) => f,
-        Err(why) => return vec![no(given, None, if why == "ambiguous" { RowResult::Refused } else { RowResult::NotFound }, why)],
+        Err(why) => return vec![no(given, None, if matches!(why, "ambiguous" | "not_offered") { RowResult::Refused } else { RowResult::NotFound }, why)],
     };
     let look = &v.look;
     let offered: Vec<&Action> = f

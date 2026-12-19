@@ -94,6 +94,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("startup_unread", "The entry “{0}” ({1}) is set to start with Windows, but its value is too large or locked to read, so what it starts cannot be seen."),
     ("profile_far", "The {0} profile {1} is kept on a network share or a network drive, and was not checked."),
     ("profile_odd", "The {0} profile {1} is named by a path of an unusual form, and was not checked."),
+    ("redirected", "“{0}” leads somewhere else: where a program, a shortcut, a download or a profile folder should be, there is a link, a network share or a name Windows would change, so it was not opened."),
+    ("redirected_more", "{0} more places lead somewhere else in the same way and were not opened."),
     // ---- what we did ----
     ("did_switch", "Stopped “{0}” from starting with Windows."),
     ("did_switch_on", "Let “{0}” start with Windows again."),
