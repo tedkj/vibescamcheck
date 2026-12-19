@@ -576,14 +576,29 @@ impl Services {
     /// file; every other write comes after one of them or needs a file that is already there):
     /// `VibeScamCheck-data` made, the one folder above the data folders that the shared library
     /// does not make. A failure to make it is left to the write that follows, which refuses in its
-    /// own words (a write-protected stick). A link at that name is refused here: the library would
-    /// go through it.
+    /// own words (a write-protected stick). A link at that name, or at `config` or `local` right
+    /// under it, is refused here: the library would go through it.
     fn make_data_root(&self) -> Result<(), Failure> {
         if let Some((data, _)) = &self.setup.portable {
             let _ = crate::portable::make_data_root(data);
-            if crate::portable::data_root_is_link(data) {
-                return Err(Failure::refused("VibeScamCheck-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(data));
-            }
+        }
+        self.data_not_linked()
+    }
+
+    /// A portable copy's `VibeScamCheck-data` that is a link, or has a link as its `config` or
+    /// `local`, is refused by every command that reads or writes the own folders, before anything
+    /// there is opened: a read through it would answer from another folder's files and a write
+    /// would land there. Named by the folder that is the link. An installed copy is not asked
+    /// (a profile moved by a junction works as it always did).
+    fn data_not_linked(&self) -> Result<(), Failure> {
+        if let Some((data, _)) = &self.setup.portable
+            && let Some(link) = crate::portable::data_link(data)
+        {
+            let name = match link.strip_prefix(data).ok().and_then(|p| p.to_str()).filter(|p| !p.is_empty()) {
+                Some(sub) => format!(r"VibeScamCheck-data\{sub}"),
+                None => "VibeScamCheck-data".to_string(),
+            };
+            return Err(Failure::refused(format!("{name} beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done."), "link").with_path(&link));
         }
         Ok(())
     }
@@ -919,6 +934,13 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
             return Outcome::fail(f);
         }
         own = false;
+    }
+    // A portable copy's data folder behind a link: every command but help and version refuses,
+    // before the journal is settled, a plan claimed or a backup looked for through it.
+    if !matches!(l, Line::Core)
+        && let Err(f) = svc.data_not_linked()
+    {
+        return Outcome::fail(f);
     }
     let r = match l {
         // core answers help and version itself.

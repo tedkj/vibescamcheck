@@ -219,15 +219,36 @@ pub fn setup(exe: Option<&Path>, installed: Paths, dev_home: Option<PathBuf>) ->
     }
 }
 
-/// Whether the data folder (`<exe folder>\VibeScamCheck-data`) is a link (a junction or a symbolic
-/// link). The shared library takes no link from the data folders down, but this one sits above
-/// them, where the library goes through a junction to a local disk (a profile moved by one works):
-/// so the window and the command line refuse such a link themselves, or anyone holding the stick
-/// could send their writes into another folder.
+/// Whether the data folder (`<exe folder>\VibeScamCheck-data`), or the `config` or `local` folder
+/// right under it, is a link (a junction or a symbolic link). The shared library takes no link
+/// from the data folders down, but `VibeScamCheck-data` sits above them, where the library goes
+/// through a junction to a local disk (a profile moved by one works), and the window writes its
+/// settings, its seen list, a clean-up's backup and its Firefox read copies by path into `config`
+/// and `local`: so the window and the command line refuse a link at any of the three themselves,
+/// or anyone holding the stick could send their reads and writes into another folder. Asked at
+/// start, of a portable copy only.
 pub fn data_root_is_link(data: &Path) -> bool {
+    data_link(data).is_some()
+}
+
+/// Which of the three is the link, when one is (`data_root_is_link`): `VibeScamCheck-data` itself
+/// first, then `config`, then `local`.
+pub fn data_link(data: &Path) -> Option<PathBuf> {
+    [data.to_path_buf(), data.join("config"), data.join("local")].into_iter().find(|p| is_link(p))
+}
+
+/// Whether `path` itself is a link (a reparse point: a junction or a symbolic link), asked of
+/// the name without following it. One that is not there is no link.
+pub fn is_link(path: &Path) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    std::fs::symlink_metadata(data).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+}
+
+/// A place where no folder can be made and no file is found: below the exe file itself. A
+/// read-only portable copy's scan puts its read copies "there", so it makes nothing on the stick.
+pub fn nowhere(exe: &Path) -> PathBuf {
+    portable_paths(exe).local_data
 }
 
 /// Makes the data folder (`<exe folder>\VibeScamCheck-data`) right before the command line's
@@ -241,8 +262,8 @@ pub fn make_data_root(data: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The window's folders. A portable copy whose data folder is a link runs as on a write-protected
-/// stick: its folders are put below the exe file itself, where no folder can be made and no file
+/// The window's folders. A portable copy whose data folder is a link, or has a link as its
+/// `config` or `local` (`data_root_is_link`), runs as on a write-protected stick: its folders are put below the exe file itself, where no folder can be made and no file
 /// is found, so nothing is read or written through the link, and `writable` says read-only, which
 /// the window tells. The command line keeps the folders as they are (its protected list names the
 /// link's place) and refuses to write there (`link`).

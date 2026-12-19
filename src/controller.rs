@@ -1174,9 +1174,6 @@ impl App {
         let how = if app.svc.setup.portable.is_some() { "portable" } else { "installed for you" };
         ui.set_about_line(s(format!("version {} · {bits} · {how}", crate::VERSION)));
         app.wire(ui);
-        if app.store.broken() {
-            app.toast("prefs.json could not be read: the settings are back to their defaults, and the old file will be kept as prefs.json.broken.", ToastKind::Error, None);
-        }
         ui.set_scanning(true);
         app.rebuild();
         app.load_state();
@@ -1508,25 +1505,44 @@ impl App {
         let writable = self.svc.writable.clone();
         let local = self.svc.setup.paths.local_data.clone();
         let now = self.now();
+        let prefs = self.store.clone();
         self.bg(move || {
+            // A portable copy that cannot write its data folder (a stick that takes no write, or
+            // a data folder that is a link) is read-only for as long as it runs: asked before
+            // anything below could write, and from then on the state files stay in memory (no
+            // file made, none moved aside), as the window says.
+            let writable = portable.as_ref().map(|(dir, _)| writable(dir));
+            let read_only = writable == Some(false);
+            if read_only {
+                prefs.keep_in_memory();
+                journal.keep_in_memory();
+                seen.keep_in_memory();
+                kept.keep_in_memory();
+            }
             let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
             let mut told = Vec::new();
+            // A store that writes nothing (read-only, or a link) moves no garbled file aside.
+            let aside = |name: &str, store_writes: bool| if store_writes { format!("the old file will be kept as {name}.broken") } else { "the old file is left as it is".to_string() };
+            // Said here, once a portable copy knows whether it writes, not at the window's start.
+            if prefs.broken() {
+                told.push((format!("prefs.json could not be read: the settings are back to their defaults, and {}.", aside("prefs.json", !prefs.writes_nothing())), ToastKind::Error));
+            }
             let j = journal.load();
             if journal.broken() {
-                told.push(("journal.json could not be read: the journal starts empty here, and the old file will be kept as journal.json.broken.".to_string(), ToastKind::Error));
+                told.push((format!("journal.json could not be read: the journal starts empty here, and {}.", aside("journal.json", !journal.writes_nothing())), ToastKind::Error));
             } else if journal.unreadable_now() {
                 told.push(("journal.json cannot be read right now: this session's changes are kept and saved once it can be.".to_string(), ToastKind::Error));
             }
             let sn = seen.load();
             if seen.broken() {
-                told.push(("seen.json could not be read: nothing is \"new\" this time, and the old file will be kept as seen.json.broken.".to_string(), ToastKind::Error));
+                told.push((format!("seen.json could not be read: nothing is \"new\" this time, and {}.", aside("seen.json", !seen.writes_nothing())), ToastKind::Error));
             }
             kept.load();
             // The order this stick was used in (`kept::stale_pcs`).
             let pc = guid.clone();
             kept.change(Arc::new(move |x: &mut Kept| x.started(&pc)));
             if kept.broken() {
-                told.push(("kept.json could not be read: nothing is kept this time, and the old file will be kept as kept.json.broken.".to_string(), ToastKind::Error));
+                told.push((format!("kept.json could not be read: nothing is kept this time, and {}.", aside("kept.json", !kept.writes_nothing())), ToastKind::Error));
             }
             // A pending change from a crash: checked against the live data and settled, all in
             // one step (a journal of many records on files that do not answer costs the first
@@ -1565,8 +1581,9 @@ impl App {
                     x.started_on(&pc);
                 }));
             }
-            // The Firefox read copies a VibeScamCheck no longer running left.
-            let running: Option<HashSet<u32>> = m.processes().ok().map(|p| p.iter().map(|x| x.pid).collect());
+            // The Firefox read copies a VibeScamCheck no longer running left (a read-only copy
+            // deletes nothing).
+            let running: Option<HashSet<u32>> = if read_only { None } else { m.processes().ok().map(|p| p.iter().map(|x| x.pid).collect()) };
             if let Some(running) = running {
                 crate::browsers::firefox::sweep_copies(&local, &|pid| running.contains(&pid));
             }
@@ -1585,7 +1602,8 @@ impl App {
             let (jc, kc) = (journal.current(), kept.current());
             let (held, dropped): (Vec<String>, Vec<String>) = stale.into_iter().partition(|pc| !sn.pcs.contains_key(pc) && !kc.pcs.contains_key(pc) && jc.only_backups(pc));
             forget_gone(&journal, &local, due.iter().map(|d| d.backup.clone()).collect());
-            let due: Vec<actions::Due> = due.into_iter().filter(|d| crate::browsers::cleaner::backup_here(&local, &d.backup).is_some() && !crate::browsers::cleaner::backup_gone(&local, &d.backup)).collect();
+            // A read-only copy deletes nothing, so it does not ask to.
+            let due: Vec<actions::Due> = due.into_iter().filter(|d| !read_only && crate::browsers::cleaner::backup_here(&local, &d.backup).is_some() && !crate::browsers::cleaner::backup_gone(&local, &d.backup)).collect();
             if !held.is_empty() || !dropped.is_empty() {
                 let place = if portable.is_some() { "this stick" } else { "VibeScamCheck's records" };
                 if !dropped.is_empty() {
@@ -1607,7 +1625,6 @@ impl App {
             if kept.take_not_ours() {
                 told.push((KEPT_NOT_OURS.to_string(), ToastKind::Error));
             }
-            let writable = portable.map(|(dir, _)| writable(&dir));
             let user = m.account().name;
             let pc_name = m.computer_name();
             Msg::State { guid, user, pc_name, journal: journal.current(), kept: kept.current(), seen: sn, told, writable, due }
@@ -1685,7 +1702,10 @@ impl App {
         }
         self.rebuild();
         let now = self.now();
-        let scratch = self.svc.setup.paths.local_data.clone();
+        // The Firefox read copies go below the local data folder; a read-only portable copy makes
+        // no folder on the stick, so its scan is given a place where none can be made.
+        let nowhere = if self.st.borrow().read_only { std::env::current_exe().ok().map(|e| crate::portable::nowhere(&crate::portable::final_path(&e))) } else { None };
+        let scratch = nowhere.unwrap_or_else(|| self.svc.setup.paths.local_data.clone());
         for i in 0..scan::PARTS {
             let m = self.svc.m.clone();
             let list = self.svc.list.clone();
@@ -2710,6 +2730,10 @@ impl App {
     /// dropped PC's records that no longer name a backup go too (it was said as removed
     /// once, when it was dropped).
     fn delete_due(&self, list: Vec<actions::Due>, guid: String, then: &'static str) {
+        if self.st.borrow().read_only {
+            self.toast("Portable, read-only: nothing is deleted here, so the kept backups stay.", ToastKind::Info, None);
+            return;
+        }
         let local = self.svc.setup.paths.local_data.clone();
         let journal = self.journal_store.clone();
         let portable = self.svc.setup.portable.is_some();
