@@ -1293,7 +1293,9 @@ pub fn apply_cmd(id: &str, private: bool, svc: &Services) -> Done_<J> {
                 let p = cleaner::Plan { browser: *browser, dir: dir.clone(), folder: folder.clone(), sites: sites.clone(), stop_asking: *stop };
                 let name = cleaner::backup_name(svc.local(now), &id6(&rec.id));
                 let dest = cleaner::backup_dir(svc.local_data(), &guid, *browser, folder, &name);
-                match cleaner::backup(&p, &dest) {
+                // By handle, through the shared guard: an apply may run as administrator, and the
+                // backup folder is the account's own.
+                match cleaner::backup_held(&p, svc.local_data(), &dest) {
                     Ok(h) => {
                         if let Change::Clean(dn) = &mut rec.change {
                             dn.backup = Some(dest.clone());

@@ -109,12 +109,15 @@ fn io(e: std::io::Error) -> String {
 /// `MoveFileExW` (replace, write through). On any failure the temp file goes and the old stays.
 pub fn replace_file(path: &Path, bytes: &[u8], owner: &str) -> Result<(), String> {
     use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
     let dir = path.parent().ok_or("no folder")?;
     let name = path.file_name().ok_or("no name")?.to_string_lossy().into_owned();
     let mut n = 0;
     let (tmp, mut f) = loop {
         let t = dir.join(format!("{name}.{owner}{}.vstmp", if n == 0 { String::new() } else { format!("-{n}") }));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+        // Made new and opened as itself (FILE_FLAG_OPEN_REPARSE_POINT): a link planted at the name
+        // is a name already there, never a way to make a file somewhere else.
+        match std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(0x0020_0000).open(&t) {
             Ok(f) => break (t, f),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 20 => n += 1,
             Err(e) => return Err(io(e)),
@@ -189,6 +192,70 @@ pub fn backup(p: &Plan, dest: &Path) -> Result<Vec<(String, String)>, String> {
     let r = backup_into(p, dest);
     if r.is_err() {
         let _ = std::fs::remove_dir_all(dest);
+    }
+    r
+}
+
+/// `backup` for the command line, which may run as administrator while the data folder is the
+/// account's own: nothing is made or written by a path another program of the account could
+/// turn elsewhere. The folders above `dest` (`backups\<PC>\<browser>\<profile>` below `local`)
+/// are walked and made through the shared guard (`own_folder`: no link taken from the data folder
+/// down), `dest` is made new by the handle of the folder above it and then held (shared for
+/// reading and writing, never for deleting, so nobody can put a junction in its place), and each
+/// copy is written and read back through that held folder's handle. On an error what this call
+/// made is deleted again by handle, and only that.
+pub fn backup_held(p: &Plan, local: &Path, dest: &Path) -> Result<Vec<(String, String)>, String> {
+    use crate::cli_guard as guard;
+    use std::ffi::OsStr;
+    use std::path::Component;
+    let not_made = |w: &str| format!("the backup folder could not be made ({w})");
+    let parts: Option<Vec<&str>> = dest.strip_prefix(local).ok().and_then(|rel| rel.components().map(|c| if let Component::Normal(n) = c { n.to_str() } else { None }).collect());
+    let parts = parts.filter(|p| p.len() == 5).ok_or_else(|| not_made("not_a_path"))?;
+    let (name, above) = (parts[4], &parts[..4]);
+    let parent = guard::own_folder(local, above, true).map_err(|r| not_made(r.word()))?;
+    // FILE_CREATE of a folder (FILE_DIRECTORY_FILE): the name is ours, new; one already there, a
+    // planted junction included, is refused, never followed.
+    let claim = guard::OpenIn { access: 0x1 | 0x20 | 0x80, share: 7, disposition: 2, options: 0x1, attributes: 0 };
+    let made = guard::open_in(parent.held(), OsStr::new(name), claim).map_err(|e| not_made(e.word()))?;
+    let mut written: Vec<&str> = Vec::new();
+    let mut folder = None;
+    let r = (|| {
+        let id = guard::stat_handle(&made).map_err(|e| not_made(e.word()))?.id;
+        // Held from here on without delete sharing; the very folder just made, or nothing.
+        let held = folder.insert(guard::own_folder(local, &parts, false).map_err(|r| not_made(r.word()))?);
+        if held.held().stat().map_err(|e| not_made(e.word()))?.id != id {
+            return Err(not_made("changed"));
+        }
+        let mut out = Vec::new();
+        for f in files_of(p.browser) {
+            let bytes = match super::read_capped(&p.dir.join(f)) {
+                Ok(Some(b)) => b,
+                Ok(None) => continue,
+                Err(e) => return Err(format!("{f} could not be backed up ({e})")),
+            };
+            held.write(f, &bytes, false).map_err(|e| format!("{f} could not be backed up ({})", e.word()))?;
+            written.push(f);
+            let back = held.read_capped(f, super::MAX_FILE).map_err(|e| format!("the backup of {f} could not be read back ({})", e.word()))?;
+            if back != bytes {
+                return Err(format!("the backup of {f} does not read back the same"));
+            }
+            out.push((f.to_string(), sha256_hex(&bytes).ok_or("SHA-256 failed")?));
+        }
+        Ok(out)
+    })();
+    if r.is_err() {
+        // Our copies go by the held folder's handle, then the hold is let go and the folder, now
+        // empty, is opened as itself by the handle of the one above it and deleted on that handle.
+        if let Some(held) = folder.take() {
+            for f in &written {
+                let _ = guard::delete_at(held.held(), OsStr::new(f));
+            }
+        }
+        drop(made);
+        let how = guard::OpenIn { access: 0x1_0000 | 0x80 | 0x1, share: 7, disposition: 1, options: 0x1, attributes: 0 };
+        if let Ok(d) = guard::open_in(parent.held(), OsStr::new(name), how) {
+            let _ = guard::delete_by_handle(&d, false);
+        }
     }
     r
 }
