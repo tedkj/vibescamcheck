@@ -1026,14 +1026,8 @@ impl Machine for SystemMachine {
     }
 
     fn computer_name(&self) -> String {
-        use windows_sys::Win32::System::SystemInformation::{ComputerNamePhysicalNetBIOS, GetComputerNameExW};
-        let mut buf = vec![0u16; 256];
-        let mut n = buf.len() as u32;
-        // SAFETY: a buffer and its length in units.
-        if unsafe { GetComputerNameExW(ComputerNamePhysicalNetBIOS, buf.as_mut_ptr(), &mut n) } == 0 {
-            return std::env::var("COMPUTERNAME").unwrap_or_default();
-        }
-        String::from_utf16_lossy(&buf[..n as usize])
+        // The environment only for the name shown when Windows gives none; nothing is judged by it.
+        pc_name().unwrap_or_else(|| std::env::var("COMPUTERNAME").unwrap_or_default())
     }
 
     fn shell_open(&self, target: &str) -> Result<(), String> {
@@ -1304,8 +1298,23 @@ mod undo_store {
 
 }
 
+/// The PC's name as Windows has it (`GetComputerNameExW`, the physical NetBIOS name), never the
+/// COMPUTERNAME variable: whoever starts the app sets its environment.
+fn pc_name() -> Option<String> {
+    use windows_sys::Win32::System::SystemInformation::{ComputerNamePhysicalNetBIOS, GetComputerNameExW};
+    let mut buf = vec![0u16; 256];
+    let mut n = buf.len() as u32;
+    // SAFETY: a buffer and its length in units.
+    if unsafe { GetComputerNameExW(ComputerNamePhysicalNetBIOS, buf.as_mut_ptr(), &mut n) } == 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buf[..n as usize])).filter(|s| !s.is_empty())
+}
+
 /// The local Administrators group's members (the group named by its well-known SID: its name is
-/// in the PC's language).
+/// in the PC's language). Which of them are this PC's own accounts is told by the PC's name as
+/// Windows has it (`pc_name`); when that cannot be read the group counts as not read, never as
+/// holding no local account.
 fn admins() -> Result<Vec<Admin>, String> {
     use windows_sys::Win32::NetworkManagement::NetManagement::{LOCALGROUP_MEMBERS_INFO_2, NetApiBufferFree, NetLocalGroupGetMembers, NetUserGetInfo, USER_INFO_1};
     use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
@@ -1333,7 +1342,11 @@ fn admins() -> Result<Vec<Admin>, String> {
     if r != 0 {
         return Err(format!("the Administrators group could not be read ({})", text::os_words(r)));
     }
-    let pc_name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let Some(pc_name) = pc_name() else {
+        // SAFETY: the buffer NetLocalGroupGetMembers allocated, freed once.
+        unsafe { NetApiBufferFree(buf as *const _) };
+        return Err("the Administrators group could not be read (this PC's name is not known)".into());
+    };
     let mut out = Vec::new();
     // SAFETY: `read` LOCALGROUP_MEMBERS_INFO_2 records in the buffer.
     unsafe {
