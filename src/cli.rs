@@ -2623,13 +2623,13 @@ fn scan_json(j: &Judged, svc: &Services, files: &WindowFiles, a: &ScanArgs, now:
     result
 }
 
-/// The journal's records as the sheet's "what we did" takes them: the done records of this PC's
-/// newest window session, only when that session is from the last 12 hours (an older visit is not
-/// this one), each named as the masker allows.
+/// The journal's records as the sheet's "what we did" takes them: the done records of this PC from
+/// the last 12 hours (this visit: an older one is not), whichever window session or command-line
+/// apply made them (each apply is a batch of its own), oldest first, each named as the masker
+/// allows.
 fn sheet_did(journal: &Journal, guid: &str, now: i64, mk: &Masker) -> Vec<Record> {
     let recs = journal.newest_first(guid);
-    let Some(session) = recs.iter().find(|r| now.saturating_sub(r.time) <= 12 * 3600).map(|r| r.session.clone()) else { return Vec::new() };
-    recs.iter().filter(|r| r.session == session && r.status == Status::Done).rev().map(|r| Record { name: record_name(r, journal, mk), ..(*r).clone() }).collect()
+    recs.iter().filter(|r| now.saturating_sub(r.time) <= 12 * 3600 && r.status == Status::Done).rev().map(|r| Record { name: record_name(r, journal, mk), ..(*r).clone() }).collect()
 }
 
 /// The customer sheet (the window's page, `sheet::build`), from the masked findings: the
