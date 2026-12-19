@@ -2971,7 +2971,7 @@ impl App {
             None => (false, "Pick a change first".to_string()),
         };
         let any_session = recs.iter().any(|r| r.session == self.session && st.journal.can_undo(&r.id).is_ok());
-        // RSA-5: the same rule as `own_kept`: only a path the app makes is offered; any other is
+        // The same rule as `own_kept`: only a path the app makes is offered; any other is
         // said in the tip, never opened.
         let recorded = sel.and_then(|id| st.journal.get(id)).and_then(|r| if let Change::Clean(d) = &r.change { d.backup.as_deref() } else { None });
         let has_backup = recorded.is_some_and(|b| cleaner::backup_here(&self.svc.setup.paths.local_data, b).is_some());

@@ -921,7 +921,7 @@ fn line(p: &core::Parsed, cwd: &Path) -> Result<Line, Usage> {
 fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
     // Every command but help and version needs VibeScamCheck's own data folder (the runs folder,
     // the scan's scratch, the window's kept, seen and journal files): one that is not on this PC
-    // is refused before anything there is opened. The SOFTEN rule (2026-11-30): a foreground
+    // is refused before anything there is opened. Since 2026-11-30 a foreground
     // `scan` can do its job with defaults, so it goes on then (its scratch in this PC's temporary
     // folder, the window's files not read, and it says so); the commands whose answer IS the saved
     // data (journal, backups, runs, status) or that must write under the own folder (start, plan,
@@ -2037,8 +2037,8 @@ struct Scratch(PathBuf, Option<std::fs::File>, Option<guard::OwnFolder>);
 
 impl Scratch {
     /// The scratch under VibeScamCheck's own data folder (`<local data>\cli\scratch`), or, for a
-    /// scan made with defaults because that folder is not on this PC (`own` false, the SOFTEN
-    /// rule), under this PC's temporary folder (`<temp>\VibeScamCheck-cli\scratch`: `temp_base`),
+    /// scan made with defaults because that folder is not on this PC (`own` false), under this
+    /// PC's temporary folder (`<temp>\VibeScamCheck-cli\scratch`: `temp_base`),
     /// pinned, made and swept the same way.
     fn new(svc: &Services, own: bool) -> Result<Scratch, Failure> {
         let (data, parts): (PathBuf, &[&str]) = if own {
@@ -2683,7 +2683,7 @@ fn sheet_page(j: &Judged, svc: &Services, m: &dyn Machine, files: &WindowFiles, 
     if files.saved {
         return page;
     }
-    // A scan on defaults (SOFTEN): the page says first that the saved decisions were not read, so
+    // A scan made with defaults: the page says first that the saved decisions were not read, so
     // a finding marked as known before is not taken for a new one.
     if report {
         return format!("{DEFAULTS_NOTE}\n\n{page}");
@@ -2715,8 +2715,8 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
         panic!("a panic on purpose after the reads (VIBESCAMCHECK_DEV_PANIC)");
     }
     let guid = m.machine_guid().unwrap_or_else(|| "unknown-pc".into());
-    // SOFTEN: with VibeScamCheck's own data folder off this PC, the window's files there are
-    // never opened: the scan judges with defaults (nothing kept, no last look, no journal).
+    // With VibeScamCheck's own data folder off this PC, the window's files there are never
+    // opened: the scan judges with defaults (nothing kept, no last look, no journal).
     let files = if own { window_files(svc, &guid, &m.account().sid) } else { WindowFiles { kept: BTreeMap::new(), baseline: None, journal: Journal::default(), unreadable: Vec::new(), saved: false } };
     let j = judge(&sc, &files, svc, now, a.days, a.private);
     let took = u64::try_from((svc.now_ms)() - started).ok();
@@ -2761,7 +2761,7 @@ fn scan_all(a: &ScanArgs, call: &Call, svc: &Services, own: bool, tick: &mut dyn
     Ok((result, error, sc.stopped, sc.progress))
 }
 
-/// The summary's first sentence of a scan made with defaults (SOFTEN): its own data folder is not
+/// The summary's first sentence of a scan made with defaults: its own data folder is not
 /// on this PC, so what the window saved there was not read.
 const DEFAULTS_SENTENCE: &str = "VibeScamCheck's own data folder is not on this PC (a profile kept on a server), so its saved state (findings kept as known, the last look, the journal) was not read and the scan judged with defaults.";
 

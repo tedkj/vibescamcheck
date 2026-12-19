@@ -8,10 +8,10 @@
 //! and journals; `helper` runs the admin steps in a short-lived elevated copy of this exe; `sheet`
 //! writes the customer's page; `controller` ties it to the window, which only lays out and draws.
 //! `cli` is VibeScamCheck-cli.exe's (src/bin/vibescamcheck-cli.rs): the same scan for scripts and
-//! AI agents, read-only, with the family's shared command-line plumbing (`cli_core`, `cli_guard`
-//! and `cli_runs`, the vibeware-cli library) and shared masker (`cli_mask`). `store_lock` is the
-//! journal's lock across processes, shared byte for byte with the other apps whose window
-//! and companion share a journal.
+//! AI agents, and the window's own changes through plan, apply and undo, with the family's shared
+//! command-line plumbing (`cli_core`, `cli_guard` and `cli_runs`, the vibeware-cli library) and
+//! shared masker (`cli_mask`). `store_lock` is the journal's lock across processes, shared byte
+//! for byte with the other apps whose window and companion share a journal.
 
 pub mod actions;
 pub mod autostart;
