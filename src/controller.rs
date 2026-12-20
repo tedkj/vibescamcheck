@@ -545,6 +545,23 @@ fn real_data_folder(local: &Path) -> PathBuf {
     }
 }
 
+/// A browser profile folder as a window run as administrator takes it (`hold_profile`): under the
+/// account's AppData folders (Local, Roaming) taken at their final path, as the data folder is
+/// (`real_data_folder`), so a profile in an AppData or a user folder moved with a junction or a
+/// symbolic link is cleaned where it really is, as 0.2.5 cleaned it; a link below them (at the
+/// profile folder or any folder between) is still refused.
+fn real_profile_folder(m: &dyn Machine, dir: &Path) -> PathBuf {
+    let f = m.folders();
+    for top in [f.local_appdata, f.appdata].into_iter().flatten() {
+        if let Ok(rest) = dir.strip_prefix(&top)
+            && !rest.as_os_str().is_empty()
+        {
+            return crate::portable::final_path(&top).join(rest);
+        }
+    }
+    dir.to_path_buf()
+}
+
 /// A fresh id: the time and 8 random hex digits (journal records, the session).
 fn fresh_id(now: i64) -> String {
     let r = crate::helper::sys::random16().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or_else(|| std::process::id() ^ (now as u32));
@@ -1009,11 +1026,12 @@ impl Ctx {
             BrowserState::Checking => return fail(item, "not checked".into()),
         }
         // A window run as administrator takes the profile folder as the command line's apply
-        // does: walked with no link on the way and held, then proved the same folder after the
+        // does: walked with no link on the way below the account's AppData folders
+        // (`real_profile_folder`) and held, then proved the same folder after the
         // backup and before the change. Another program of the account could otherwise swap it
         // for a link to a folder only an administrator may read or write.
         let held = if self.elevated {
-            match crate::cli::hold_profile(&d.dir) {
+            match crate::cli::hold_profile(&real_profile_folder(&*self.m, &d.dir)) {
                 Ok(h) => Some(h),
                 Err(why) => return fail(item, format!("{}: nothing was changed", profile_refused(why))),
             }
@@ -1129,7 +1147,7 @@ impl Ctx {
         }
         // Held as the clean-up holds it (`clean`), in a window run as administrator.
         let held = if self.elevated {
-            match crate::cli::hold_profile(&dn.dir) {
+            match crate::cli::hold_profile(&real_profile_folder(&*self.m, &dn.dir)) {
                 Ok(h) => Some(h),
                 Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why)), ToastKind::Error),
             }
