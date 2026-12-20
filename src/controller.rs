@@ -788,8 +788,10 @@ impl Ctx {
             }
             let (out, found) = Ctx::act(&*self.m, &it);
             // A task of the user's own that Windows will not let this account switch: said so, and
-            // queued for the helper (`App::changed`), as 0.2.5 queued every task.
-            let out = if !self.elevated && it.undo_of.is_none() && actions::task_denied(&it.change, &out) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { out };
+            // queued for the helper (`App::changed`), as 0.2.5 queued every task. Its Undo is
+            // said in the same words: one the helper made goes to it at once (`App::undo`), and
+            // the helper keeps no record of one made here to undo it by.
+            let out = if !self.elevated && actions::task_denied(&it.change, &out) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { out };
             Ctx::found(&mut rec, found, &mut notes);
             rec.status = Ctx::status_of(&out);
             self.write(&rec);
@@ -3155,8 +3157,10 @@ impl App {
                     continue;
                 }
                 let item = Item { key: r.key.clone(), name: r.name.clone(), change: change.clone(), undo_of: Some(id.clone()), read: None };
-                // A task of the user's own goes direct; every other task through the helper.
-                match change.route(&st.scan.look.entries) {
+                // A task of the user's own goes direct; every other task through the helper, and
+                // so does an own task whose switch the helper made (its record names the
+                // helper's: as 0.2.5 made it, or because Windows would not let this account).
+                match change.route(&st.scan.look.entries).or_else(|| r.seal.as_ref().and(change.job())) {
                     Some(job) => match admin.iter_mut().find(|(j, v)| *j == job && v.len() < crate::helper::MAX_ITEMS) {
                         Some((_, v)) => v.push(item),
                         None => admin.push((job, vec![item])),

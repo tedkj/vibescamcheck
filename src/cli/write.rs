@@ -1752,9 +1752,10 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
     for (r, change) in &todo {
         let words = Some(tx(&mk.text(&change.words()), VALUE_CAP));
         let base = Did { change: true, given: r.key.clone(), key: Some(r.key.clone()), name: record_name(r, &j, &mk), words, done: false, why: None, detail: None, record: None, of: Some(r.id.clone()) };
-        // An own task's switch-off made through the helper (as 0.2.5 made it) keeps its helper's
-        // record: an elevated shell undoes it by that record, as before.
-        let admin = change.job().is_some() && (change.route(&tasks).is_some() || (elevated && r.seal.is_some()));
+        // An own task's switch-off made through the helper (as 0.2.5 made it, or because Windows
+        // would not let this account switch it) keeps its helper's record: undone by that record
+        // in an elevated shell, as before, and needs_admin in one that is not, as in 0.2.5.
+        let admin = change.job().is_some() && (change.route(&tasks).is_some() || r.seal.is_some());
         let seal = if admin {
             if !elevated {
                 out.push(Did { why: Some("needs_admin".into()), ..base });
@@ -1825,6 +1826,9 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
                 }
                 (c, None) => {
                     let (o, _) = actions::undo(&*w, c);
+                    // An own task Windows will not let this account switch back: the
+                    // administrator's, as its switch-off is (`make`).
+                    let o = if !elevated && actions::task_denied(c, &o) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { o };
                     (status_of(&o), None)
                 }
             };
