@@ -799,11 +799,6 @@ impl Ctx {
                 continue;
             }
             let (out, found) = Ctx::act(&*self.m, &it);
-            // A task of the user's own that Windows will not let this account switch: said so, and
-            // queued for the helper (`App::changed`), as 0.2.5 queued every task. Its Undo is
-            // said in the same words: one the helper made goes to it at once (`App::undo`), and
-            // the helper keeps no record of one made here to undo it by.
-            let out = if !self.elevated && actions::task_denied(&it.change, &out) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { out };
             Ctx::found(&mut rec, found, &mut notes);
             rec.status = Ctx::status_of(&out);
             self.write(&rec);
@@ -2598,18 +2593,13 @@ impl App {
                     self.toast(&format!("{}: nothing to switch (it is off already, its switch has a form VibeScamCheck does not touch, or what it runs could not be read).", f.what), ToastKind::Info, None);
                     return;
                 }
-                // Queued ones toggle (pressing again takes them back); the rest run at once (a
-                // task of the user's own too, as its "Switch off" says).
-                let changes: Vec<_> = {
-                    let st = self.st.borrow();
-                    changes.into_iter().map(|(c, r)| (c.route(&st.scan.look.entries), c, r)).collect()
-                };
-                let all_queued = changes.iter().filter(|(j, ..)| j.is_some()).all(|(_, c, _)| self.queued_for(&f.key, c)) && changes.iter().any(|(j, ..)| j.is_some());
+                // Queued ones toggle (pressing again takes them back); the rest run at once.
+                let all_queued = changes.iter().filter(|(c, _)| c.job().is_some()).all(|(c, _)| self.queued_for(&f.key, c)) && changes.iter().any(|(c, _)| c.job().is_some());
                 let mut direct = Vec::new();
                 {
                     let mut st = self.st.borrow_mut();
-                    for (job, change, read) in changes {
-                        match job {
+                    for (change, read) in changes {
+                        match change.job() {
                             Some(job) => {
                                 if all_queued {
                                     st.queue.retain(|q| !(q.key == f.key && q.change == change));
@@ -2768,7 +2758,6 @@ impl App {
     /// anything not done is said, and the PC is scanned again.
     fn changed(&self, done: Vec<Done>, errors: Vec<String>, notes: Vec<String>, warn: Vec<String>, declined: bool) {
         let mut not_done: Vec<String> = Vec::new();
-        let mut queued: Vec<String> = Vec::new();
         let mut any = false;
         {
             let mut st = self.st.borrow_mut();
@@ -2779,12 +2768,6 @@ impl App {
                         st.queue.retain(|q| !(q.key == d.item.key && q.change == d.item.change));
                         match status {
                             Status::Done => any = true,
-                            // A task of the user's own Windows would not let this account switch:
-                            // the helper's, as 0.2.5 sent every task.
-                            Status::Failed(w) if w == actions::TASK_NEEDS_ADMIN && d.item.undo_of.is_none() && d.item.change.job() == Some(Job::TaskSet) => {
-                                st.queue.push(Queued { key: d.item.key.clone(), name: d.item.name.clone(), job: Job::TaskSet, change: d.item.change.clone(), read: d.item.read.clone() });
-                                queued.push(d.item.name.clone());
-                            }
                             Status::Failed(w) => not_done.push(format!("{}: {w}", d.item.name)),
                             Status::Pending => not_done.push(format!("{}: unknown whether it was made (the journal settles it at the next start)", d.item.name)),
                         }
@@ -2801,10 +2784,6 @@ impl App {
         }
         for n in &notes {
             self.toast(n, ToastKind::Info, None);
-        }
-        if !queued.is_empty() {
-            let words = if queued.len() == 1 { format!("{}, so it waits for Apply, which asks for administrator rights.", actions::TASK_NEEDS_ADMIN) } else { "Windows lets only an administrator change these tasks, so they wait for Apply, which asks for administrator rights.".to_string() };
-            self.toast(&format!("{}: {words}", queued.join(", ")), ToastKind::Info, None);
         }
         if !not_done.is_empty() {
             let tried = done.iter().filter(|d| d.status.is_some()).count();
@@ -3169,11 +3148,10 @@ impl App {
                     continue;
                 }
                 let item = Item { key: r.key.clone(), name: r.name.clone(), change: change.clone(), undo_of: Some(id.clone()), read: None };
-                // A task of the user's own goes direct; every other task through the helper, and
-                // so does an own task whose switch the helper made (its record names the
-                // helper's: as 0.2.5 made it, or because Windows would not let this account).
-                match change.route(&st.scan.look.entries).or_else(|| r.seal.as_ref().and(change.job())) {
-                    Some(job) => match admin.iter_mut().find(|(j, v)| *j == job && v.len() < crate::helper::MAX_ITEMS) {
+                // A task of the user's own goes direct; every other task through the helper.
+                let own_task = matches!(&change, Change::Switch(req) if req.location == Location::LogonTask && st.scan.look.entries.iter().find(|e| matches!(&e.ident, crate::autostart::Ident::Task { .. }) && e.ident == req.ident).and_then(|e| e.task.as_ref()).is_some_and(|t| t.own));
+                match change.job() {
+                    Some(job) if !own_task => match admin.iter_mut().find(|(j, v)| *j == job && v.len() < crate::helper::MAX_ITEMS) {
                         Some((_, v)) => v.push(item),
                         None => admin.push((job, vec![item])),
                     },

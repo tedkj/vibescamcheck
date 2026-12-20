@@ -634,8 +634,7 @@ fn rows_for(v: &View, given: &str, o: &Opts) -> Vec<Row> {
                         None => rows.push(no(given, Some(f), RowResult::Nothing, "nothing_to_switch")),
                         Some((Change::Switch(r), _)) if r.def == switch::UNBOUND => rows.push(no(given, Some(f), RowResult::Refused, "not_read_in_time")),
                         Some((c, read)) => {
-                            // A task of the user's own is made here, as the window's Switch off.
-                            let admin = c.route(&look.entries).is_some();
+                            let admin = c.job().is_some();
                             rows.push(yes(given, f, Item::Change { change: c, read: Some(read), admin }, o.elevated));
                         }
                     }
@@ -988,9 +987,7 @@ fn item_id(it: &Item) -> String {
 fn same_row(fresh: &Row, saved: &Row) -> bool {
     let items = match (&fresh.item, &saved.item) {
         (Some(Item::Change { change: Change::Switch(a), read: ra, admin: aa }), Some(Item::Change { change: Change::Switch(b), read: rb, admin: ab })) => {
-            // A plan saved by 0.2.5 sent a task of the user's own to the helper; it is made here now.
-            let own_task_then = *ab && !*aa && a.location == Location::LogonTask;
-            a.location == b.location && a.ident == b.ident && a.def == b.def && a.old == b.old && a.new.on() == b.new.on() && ra == rb && (aa == ab || own_task_then)
+            a.location == b.location && a.ident == b.ident && a.def == b.def && a.old == b.old && a.new.on() == b.new.on() && ra == rb && aa == ab
         }
         (Some(a @ Item::Clean { end: fe, .. }), Some(b @ Item::Clean { end: se, .. })) => {
             let mut a = a.clone();
@@ -1041,7 +1038,7 @@ fn why_of(w: &str) -> &'static str {
         "changed"
     } else if w == switch::GONE || w.starts_with("gone") {
         "gone"
-    } else if w == crate::machine::ELEVATION_REQUIRED || w == actions::TASK_NEEDS_ADMIN {
+    } else if w == crate::machine::ELEVATION_REQUIRED {
         "needs_admin"
     } else if [crate::records::NOT_RECORDED, crate::records::USED, crate::records::EXPIRED, crate::records::AHEAD, crate::records::OLD_RECORD, crate::records::NOT_AS_RECORDED, crate::records::NO_RECORDS, NO_PROOF].contains(&w) {
         "no_record"
@@ -1558,9 +1555,6 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
     match it {
         Item::Change { change, admin: false, .. } => {
             let (o, found) = actions::apply(w, change);
-            // A task of the user's own that Windows will not let this account switch is the
-            // administrator's (`needs_admin`), as 0.2.5 planned every task.
-            let o = if svc.elevated != Some(true) && actions::task_denied(change, &o) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { o };
             let mut c = change.clone();
             if let (Change::ServiceDisable { ran, .. }, Some(f)) = (&mut c, found) {
                 *ran = Some(f.ran);
@@ -1732,12 +1726,12 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
         return Done_::fail(Failure::refused("That batch has more than 64 changes to undo: undo them by --record.", "too_many"));
     }
     let elevated = svc.elevated == Some(true);
-    // A task's Undo is direct only for this user's own task (the window's rule, by the task's
-    // identity): told by a fresh read of the tasks, only when the batch holds one.
-    let tasks: Vec<crate::autostart::Entry> = if todo.iter().any(|(_, c)| matches!(c, Change::Switch(r) if r.location == Location::LogonTask)) {
-        crate::autostart::scan::tasks(&*m, m.tasks()).part.entries
+    // A task's Undo is direct only for this user's own task (the window's rule): told by a fresh
+    // read of the tasks, only when the batch holds one.
+    let own_tasks: BTreeSet<String> = if todo.iter().any(|(_, c)| matches!(c, Change::Switch(r) if r.location == Location::LogonTask)) {
+        crate::autostart::scan::tasks(&*m, m.tasks()).part.entries.into_iter().filter(|e| e.task.as_ref().is_some_and(|t| t.own)).map(|e| e.key).collect()
     } else {
-        Vec::new()
+        BTreeSet::new()
     };
     let batch = new_batch_id(now);
     let b = Batch { id: &batch, now_s: now, guid: &guid };
@@ -1752,10 +1746,8 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
     for (r, change) in &todo {
         let words = Some(tx(&mk.text(&change.words()), VALUE_CAP));
         let base = Did { change: true, given: r.key.clone(), key: Some(r.key.clone()), name: record_name(r, &j, &mk), words, done: false, why: None, detail: None, record: None, of: Some(r.id.clone()) };
-        // An own task's switch-off made through the helper (as 0.2.5 made it, or because Windows
-        // would not let this account switch it) keeps its helper's record: undone by that record
-        // in an elevated shell, as before, and needs_admin in one that is not, as in 0.2.5.
-        let admin = change.job().is_some() && (change.route(&tasks).is_some() || r.seal.is_some());
+        let own_task = matches!(change, Change::Switch(req) if req.location == Location::LogonTask && own_tasks.iter().any(|k| *k == r.key));
+        let admin = change.job().is_some() && !own_task;
         let seal = if admin {
             if !elevated {
                 out.push(Did { why: Some("needs_admin".into()), ..base });
@@ -1826,9 +1818,6 @@ pub fn undo_cmd(target: &UndoTarget, private: bool, svc: &Services) -> Done_<J> 
                 }
                 (c, None) => {
                     let (o, _) = actions::undo(&*w, c);
-                    // An own task Windows will not let this account switch back: the
-                    // administrator's, as its switch-off is (`make`).
-                    let o = if !elevated && actions::task_denied(c, &o) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { o };
                     (status_of(&o), None)
                 }
             };

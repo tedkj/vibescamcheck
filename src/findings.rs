@@ -480,13 +480,10 @@ fn is_switchable(e: &Entry) -> bool {
     e.switch.on() == Some(true) && e.data.is_some() && matches!(e.location, Location::RunUser | Location::RunMachine | Location::RunMachine32 | Location::StartupUser | Location::StartupCommon | Location::LogonTask)
 }
 
-/// Whether switching `e` off needs the helper (HKLM; tasks not the user's own).
+/// Whether switching `e` off needs the helper (HKLM; every logon task, the user's own too, since
+/// its switch goes to the helper as every task's does).
 pub fn switch_admin(e: &Entry) -> bool {
-    match e.location {
-        Location::RunUser | Location::StartupUser => false,
-        Location::LogonTask => !e.task.as_ref().is_some_and(|t| t.own),
-        _ => true,
-    }
+    !matches!(e.location, Location::RunUser | Location::StartupUser)
 }
 
 /// Build everything from the look.
