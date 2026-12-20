@@ -536,6 +536,15 @@ fn profile_refused(why: &str) -> &'static str {
     if why == "link" { crate::cli::PROFILE_MOVED } else { "the browser profile folder is not on this PC's own disk" }
 }
 
+/// The data folder by the final path of the folder above it (`portable::final_path`: every link
+/// above resolved), its own name kept: as given when that cannot be read.
+fn real_data_folder(local: &Path) -> PathBuf {
+    match (local.parent(), local.file_name()) {
+        (Some(up), Some(name)) if !up.as_os_str().is_empty() => crate::portable::final_path(up).join(name),
+        _ => local.to_path_buf(),
+    }
+}
+
 /// A fresh id: the time and 8 random hex digits (journal records, the session).
 fn fresh_id(now: i64) -> String {
     let r = crate::helper::sys::random16().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or_else(|| std::process::id() ^ (now as u32));
@@ -1019,7 +1028,15 @@ impl Ctx {
         // A failed backup removes only the folder it made itself. A window run as administrator
         // makes and writes it by handle, as the command line's apply does: the data folder is the
         // account's own, and another program of the account could turn a path in it elsewhere.
-        let made = if self.elevated { cleaner::backup_held(&plan, &self.local_data, &dest) } else { cleaner::backup(&plan, &dest) };
+        // The walk starts at the data folder's real place: the folder above it is taken at its
+        // final path (by handle), so AppData moved with a symbolic link or a junction still works,
+        // while a link at the data folder itself or below it is still refused.
+        let made = if self.elevated {
+            let real = real_data_folder(&self.local_data);
+            cleaner::backup_held(&plan, &real, &cleaner::backup_dir(&real, &self.guid, d.browser, &d.folder, &name))
+        } else {
+            cleaner::backup(&plan, &dest)
+        };
         let hashes = match made {
             Ok(h) => h,
             Err(e) => return fail(item, format!("the backup failed ({e}): nothing was changed")),
