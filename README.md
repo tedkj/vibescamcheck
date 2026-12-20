@@ -98,6 +98,10 @@ entry names (whoever installed the program wrote that entry); it may show its ow
 its own questions, apply waits until it ends (at most 30 minutes), and there is no undo. A file
 moved to the Recycle Bin comes back from the Recycle Bin. A clean-up changes the browser's
 settings files, with a backup and an undo, and `--end-browser` closes the person's browser first.
+Apply's `notes` say what the window would say beside a change: a service that was disabled but did
+not stop within 20 s, a clean-up's backup that could not be deleted, sites left as they were,
+Firefox's other sites not stopped from asking after its sites were blocked, and an administrator's
+record not kept.
 Each change is written to the window's journal before it is made (under the same lock the window
 takes), so the window's Undo takes back what the command line did and `undo` takes back what the
 window did. What needs administrator rights in the window (machine-wide startup entries,
