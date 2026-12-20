@@ -1457,7 +1457,7 @@ fn unbind(svc: &Services, kind: &str, id: &str) -> Result<(), String> {
 }
 
 /// What a clean-up says when its profile folder is not the one it walked any more.
-const PROFILE_MOVED: &str = "the browser profile folder is not the one walked before (it was moved or replaced)";
+pub const PROFILE_MOVED: &str = "the browser profile folder is not the one walked before (it was moved or replaced)";
 
 /// A browser profile folder taken only as itself: walked from its drive down with no junction or
 /// link anywhere on the way (the guard's default walk: a junction is `link` here, also one that
@@ -1533,7 +1533,7 @@ fn handle_id(f: &std::fs::File) -> Option<(u32, (u32, u64))> {
 
 /// Whether the profile folder held is still the very same folders, step by step, and its own
 /// identity the pinned one.
-fn still(held: &Held) -> bool {
+pub fn still(held: &Held) -> bool {
     held.walk.rewalk().is_ok_and(|now| now.same_as(&held.walk)) && folder_id(held.walk.as_path()) == Some(held.id)
 }
 

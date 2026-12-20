@@ -530,6 +530,12 @@ fn blocked_words(b: crate::store_lock::Blocked) -> &'static str {
     }
 }
 
+/// Why a window run as administrator would not take a browser profile folder (`hold_profile`'s
+/// word), in the command line's words.
+fn profile_refused(why: &str) -> &'static str {
+    if why == "link" { crate::cli::PROFILE_MOVED } else { "the browser profile folder is not on this PC's own disk" }
+}
+
 /// A fresh id: the time and 8 random hex digits (journal records, the session).
 fn fresh_id(now: i64) -> String {
     let r = crate::helper::sys::random16().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or_else(|| std::process::id() ^ (now as u32));
@@ -993,6 +999,19 @@ impl Ctx {
             BrowserState::Unknown(e) => return fail(item, format!("whether {} runs could not be told ({e})", d.browser.name())),
             BrowserState::Checking => return fail(item, "not checked".into()),
         }
+        // A window run as administrator takes the profile folder as the command line's apply
+        // does: walked with no link on the way and held, then proved the same folder after the
+        // backup and before the change. Another program of the account could otherwise swap it
+        // for a link to a folder only an administrator may read or write.
+        let held = if self.elevated {
+            match crate::cli::hold_profile(&d.dir) {
+                Ok(h) => Some(h),
+                Err(why) => return fail(item, format!("{}: nothing was changed", profile_refused(why))),
+            }
+        } else {
+            None
+        };
+        let moved = || held.as_ref().is_some_and(|h| !crate::cli::still(h));
         let mut rec = self.record(&item, Status::Pending);
         let now = (self.now)();
         let name = cleaner::backup_name(now + (self.offset)(now), &id6(&rec.id));
@@ -1005,6 +1024,10 @@ impl Ctx {
             Ok(h) => h,
             Err(e) => return fail(item, format!("the backup failed ({e}): nothing was changed")),
         };
+        if moved() {
+            cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest));
+            return fail(item, format!("{}: nothing was changed", crate::cli::PROFILE_MOVED));
+        }
         // The PC's name goes with the backup, so the start-up dialog can say where a kept one came
         // from.
         let pc_name = Some(text::clean_max(&self.m.computer_name(), 60)).filter(|n| !n.trim().is_empty());
@@ -1020,7 +1043,6 @@ impl Ctx {
             let warn = if cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest)) == 1 { Vec::new() } else { vec![format!("{}: its backup could not be deleted, and the Journal has no record of it: it is in {}. Delete that folder by hand.", item.name, text::clean(&dest.to_string_lossy()))] };
             return Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn, declined: false };
         }
-        let r = cleaner::apply(&plan, now, &id6(&rec.id));
         // The backup (the customer's whole Preferences or Firefox files: the
         // account, the sites visited) lives only while its clean-up runs. Once the job is closed
         // it goes, this one's only: done (its Undo is the recorded inverse edit, never the
@@ -1037,6 +1059,15 @@ impl Ctx {
                 }
             }
         };
+        if moved() {
+            rec.status = Status::Failed(format!("{}: nothing was changed", crate::cli::PROFILE_MOVED));
+            self.write(&rec);
+            let mut notes = Vec::new();
+            drop_backup(&mut rec, &mut notes);
+            self.write(&rec);
+            return Msg::Changed { done: vec![Done { item, status: Some(rec.status) }], errors: Vec::new(), notes, warn: Vec::new(), declined: false };
+        }
+        let r = cleaner::apply(&plan, now, &id6(&rec.id));
         match r {
             Ok((mut dn, left)) => {
                 dn.backup = Some(dest.clone());
@@ -1079,6 +1110,15 @@ impl Ctx {
             BrowserState::Unknown(e) => return Msg::Told(format!("Not undone: whether {} runs could not be told ({e}).", dn.browser.name()), ToastKind::Error),
             BrowserState::Checking => return Msg::Told("Not undone.".into(), ToastKind::Error),
         }
+        // Held as the clean-up holds it (`clean`), in a window run as administrator.
+        let held = if self.elevated {
+            match crate::cli::hold_profile(&dn.dir) {
+                Ok(h) => Some(h),
+                Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why)), ToastKind::Error),
+            }
+        } else {
+            None
+        };
         let mut rec = self.record(&item, Status::Pending);
         // Its record on disk first, or nothing is undone.
         if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
@@ -1087,7 +1127,8 @@ impl Ctx {
             return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), blocked_words(b)), ToastKind::Error);
         }
         let mut notes = Vec::new();
-        match cleaner::undo(dn, &id6(&rec.id)) {
+        let undone = if held.as_ref().is_some_and(|h| !crate::cli::still(h)) { Err(format!("{}: nothing was changed", crate::cli::PROFILE_MOVED)) } else { cleaner::undo(dn, &id6(&rec.id)) };
+        match undone {
             Ok(u) => {
                 if !u.left.is_empty() {
                     notes.push(format!("{} changed {} since: left as {}: {}", dn.browser.name(), crate::text::count(u.left.len(), "site", "sites"), if u.left.len() == 1 { "it is" } else { "they are" }, u.left.join(", ")));

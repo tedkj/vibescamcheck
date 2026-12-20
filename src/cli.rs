@@ -136,6 +136,8 @@ macro_rules! obj {
 
 /// The writer: plan, apply, undo, recover, keep, backups.
 mod write;
+/// The clean-up's fence of a browser profile folder, which a window run as administrator uses too.
+pub(crate) use write::{PROFILE_MOVED, hold_profile, still};
 
 // ---------- the words a result can hold ----------
 
