@@ -1041,7 +1041,7 @@ fn why_of(w: &str) -> &'static str {
         "changed"
     } else if w == switch::GONE || w.starts_with("gone") {
         "gone"
-    } else if w == crate::machine::ELEVATION_REQUIRED {
+    } else if w == crate::machine::ELEVATION_REQUIRED || w == actions::TASK_NEEDS_ADMIN {
         "needs_admin"
     } else if [crate::records::NOT_RECORDED, crate::records::USED, crate::records::EXPIRED, crate::records::AHEAD, crate::records::OLD_RECORD, crate::records::NOT_AS_RECORDED, crate::records::NO_RECORDS, NO_PROOF].contains(&w) {
         "no_record"
@@ -1558,6 +1558,9 @@ fn make(w: &dyn Machine, svc: &Services, it: &Item, rec: &Record, backup: Option
     match it {
         Item::Change { change, admin: false, .. } => {
             let (o, found) = actions::apply(w, change);
+            // A task of the user's own that Windows will not let this account switch is the
+            // administrator's (`needs_admin`), as 0.2.5 planned every task.
+            let o = if svc.elevated != Some(true) && actions::task_denied(change, &o) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { o };
             let mut c = change.clone();
             if let (Change::ServiceDisable { ran, .. }, Some(f)) = (&mut c, found) {
                 *ran = Some(f.ran);

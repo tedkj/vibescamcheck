@@ -787,6 +787,9 @@ impl Ctx {
                 continue;
             }
             let (out, found) = Ctx::act(&*self.m, &it);
+            // A task of the user's own that Windows will not let this account switch: said so, and
+            // queued for the helper (`App::changed`), as 0.2.5 queued every task.
+            let out = if !self.elevated && it.undo_of.is_none() && actions::task_denied(&it.change, &out) { Outcome::Failed(actions::TASK_NEEDS_ADMIN.into()) } else { out };
             Ctx::found(&mut rec, found, &mut notes);
             rec.status = Ctx::status_of(&out);
             self.write(&rec);
@@ -2742,6 +2745,7 @@ impl App {
     /// anything not done is said, and the PC is scanned again.
     fn changed(&self, done: Vec<Done>, errors: Vec<String>, notes: Vec<String>, warn: Vec<String>, declined: bool) {
         let mut not_done: Vec<String> = Vec::new();
+        let mut queued: Vec<String> = Vec::new();
         let mut any = false;
         {
             let mut st = self.st.borrow_mut();
@@ -2752,6 +2756,12 @@ impl App {
                         st.queue.retain(|q| !(q.key == d.item.key && q.change == d.item.change));
                         match status {
                             Status::Done => any = true,
+                            // A task of the user's own Windows would not let this account switch:
+                            // the helper's, as 0.2.5 sent every task.
+                            Status::Failed(w) if w == actions::TASK_NEEDS_ADMIN && d.item.undo_of.is_none() && d.item.change.job() == Some(Job::TaskSet) => {
+                                st.queue.push(Queued { key: d.item.key.clone(), name: d.item.name.clone(), job: Job::TaskSet, change: d.item.change.clone(), read: d.item.read.clone() });
+                                queued.push(d.item.name.clone());
+                            }
                             Status::Failed(w) => not_done.push(format!("{}: {w}", d.item.name)),
                             Status::Pending => not_done.push(format!("{}: unknown whether it was made (the journal settles it at the next start)", d.item.name)),
                         }
@@ -2768,6 +2778,10 @@ impl App {
         }
         for n in &notes {
             self.toast(n, ToastKind::Info, None);
+        }
+        if !queued.is_empty() {
+            let words = if queued.len() == 1 { format!("{}, so it waits for Apply, which asks for administrator rights.", actions::TASK_NEEDS_ADMIN) } else { "Windows lets only an administrator change these tasks, so they wait for Apply, which asks for administrator rights.".to_string() };
+            self.toast(&format!("{}: {words}", queued.join(", ")), ToastKind::Info, None);
         }
         if !not_done.is_empty() {
             let tried = done.iter().filter(|d| d.status.is_some()).count();

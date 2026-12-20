@@ -171,6 +171,17 @@ impl Change {
     }
 }
 
+/// What a direct switch of a logon task says when Windows refuses it to this account with access
+/// denied: the task is this user's by name, but whoever registered it left this account no right
+/// to change it. It goes to the administrator step then (the window queues it for its helper, the
+/// command line answers `needs_admin`), as 0.2.5 sent every task.
+pub const TASK_NEEDS_ADMIN: &str = "Windows lets only an administrator change this task";
+
+/// Whether a direct switch of a logon task was refused with access denied (`TASK_NEEDS_ADMIN`).
+pub fn task_denied(c: &Change, o: &Outcome) -> bool {
+    matches!(c, Change::Switch(r) if r.location == crate::autostart::Location::LogonTask) && matches!(o, Outcome::Refused(w) | Outcome::Failed(w) if w.contains("0x80070005"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Pending,
