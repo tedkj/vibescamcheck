@@ -118,7 +118,8 @@ A scan usually takes 10 to 60 seconds; signature checks of files other programs 
 up to about 7 minutes, so `start scan` is there for a caller with a timeout. A background run
 (`start`) leaves the terminal's job when the job allows it, so it keeps running after the terminal
 closes. `stop <id>` ends it. With `--out <file> --overwrite`, the old file is gone once the run
-starts.
+starts. A scan's `complete` is true when every place answered and the signature checks finished;
+a run stopped before that says false.
 
 Without `--private`
 it withholds the profile folder's name in paths (`X:\Users\•••\...`, in any spelling), browser
