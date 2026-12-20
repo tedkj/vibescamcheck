@@ -640,6 +640,8 @@ struct Ctx {
     local_data: PathBuf,
     /// Portable: which words say when a kept backup goes (`backup_goes`).
     portable: bool,
+    /// The window runs as administrator: a clean-up's backup is made by handle (`backup_held`).
+    elevated: bool,
 }
 
 impl Ctx {
@@ -995,8 +997,11 @@ impl Ctx {
         let now = (self.now)();
         let name = cleaner::backup_name(now + (self.offset)(now), &id6(&rec.id));
         let dest = cleaner::backup_dir(&self.local_data, &self.guid, d.browser, &d.folder, &name);
-        // A failed backup removes only the folder it made itself.
-        let hashes = match cleaner::backup(&plan, &dest) {
+        // A failed backup removes only the folder it made itself. A window run as administrator
+        // makes and writes it by handle, as the command line's apply does: the data folder is the
+        // account's own, and another program of the account could turn a path in it elsewhere.
+        let made = if self.elevated { cleaner::backup_held(&plan, &self.local_data, &dest) } else { cleaner::backup(&plan, &dest) };
+        let hashes = match made {
             Ok(h) => h,
             Err(e) => return fail(item, format!("the backup failed ({e}): nothing was changed")),
         };
@@ -2609,7 +2614,7 @@ impl App {
 
     fn ctx(&self) -> Ctx {
         let st = self.st.borrow();
-        Ctx { m: self.svc.m.clone(), elevator: self.svc.elevator.clone(), journal: self.journal_store.clone(), guid: if st.guid.is_empty() { "unknown-pc".into() } else { st.guid.clone() }, session: self.session.clone(), now: self.svc.now.clone(), offset: self.svc.offset.clone(), local_data: self.svc.setup.paths.local_data.clone(), portable: self.svc.setup.portable.is_some() }
+        Ctx { m: self.svc.m.clone(), elevator: self.svc.elevator.clone(), journal: self.journal_store.clone(), guid: if st.guid.is_empty() { "unknown-pc".into() } else { st.guid.clone() }, session: self.session.clone(), now: self.svc.now.clone(), offset: self.svc.offset.clone(), local_data: self.svc.setup.paths.local_data.clone(), portable: self.svc.setup.portable.is_some(), elevated: st.elevated }
     }
 
     fn run_batch(&self, direct: Vec<Item>, admin: Vec<(Job, Vec<Item>)>, words: &str) {
