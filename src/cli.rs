@@ -2122,7 +2122,7 @@ fn judge(sc: &Scanned, files: &WindowFiles, svc: &Services, now: i64, days: i64,
     let mut shown = {
         let sign = |p: &Path| read_of(p).map(|x| x.0.clone());
         let ident = |p: &Path| read_of(p).and_then(|x| x.1);
-        let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &none, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&masked), local: &local };
+        let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &none, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&masked), view: None, local: &local };
         crate::findings::build(&masked, &ctx)
     };
     // Both sides' keys masked alike: a key may hold a profile folder or a name the masker hides.
@@ -2156,7 +2156,7 @@ fn real_build(sc: &Scanned, files: &WindowFiles, svc: &Services, now: i64, days:
     let signs = &sc.signs;
     let sign = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).map(|x| x.0.clone());
     let ident = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).and_then(|x| x.1);
-    let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &files.kept, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&sc.look), local: &local };
+    let ctx = FCtx { list: &svc.list, sign: &sign, now, days, kept: &files.kept, ident: &ident, baseline: files.baseline.as_ref(), every_task: crate::findings::every_task(&sc.look), view: None, local: &local };
     crate::findings::build(&sc.look, &ctx)
 }
 

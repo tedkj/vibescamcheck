@@ -339,8 +339,12 @@ pub struct Ctx<'a> {
     pub baseline: Option<&'a Baseline>,
     /// This look read every scheduled task (a Full scan, an elevated shell, a window run as
     /// administrator): a task the account's own view never listed is then dated by the looks
-    /// that read every task (`Baseline::evidence_every_task`), never as first seen now.
+    /// that read every task (`Baseline::evidence_every_task`, as `every_task_dates` says when).
     pub every_task: bool,
+    /// The tasks this account's own view listed before a Full scan read every task (the window,
+    /// not run as administrator): dated by that view's looks, as before the Full scan. None for
+    /// a look made with administrator rights, which has no view of its own.
+    pub view: Option<&'a BTreeSet<String>>,
     /// Shift a Unix time to local for showing dates in facts.
     pub local: &'a dyn Fn(i64) -> i64,
 }
@@ -442,11 +446,24 @@ fn entry_dates(ctx: &Ctx, e: &Entry) -> Vec<DateFact> {
     let mut ds = e.dates.clone();
     if let Some(b) = ctx.baseline
         && !e.anonymous()
-        && let Some(d) = if ctx.every_task { b.evidence_every_task(&e.key, e.location, ctx.now) } else { b.evidence(&e.key, e.location, ctx.now) }
+        && let Some(d) = if every_task_dates(ctx, b, &e.key) { b.evidence_every_task(&e.key, e.location, ctx.now) } else { b.evidence(&e.key, e.location, ctx.now) }
     {
         ds.push(d);
     }
     ds
+}
+
+/// Whether an entry is dated by the looks that read every task (`Baseline::evidence_every_task`)
+/// rather than by this account's view (`Baseline::evidence`). A task the account's own view
+/// listed this session is the view's. A look with administrator rights has no view of its own:
+/// until an earlier look read every task, nothing tells a hidden task from a visible one, so the
+/// view's looks date it (a task none of them had came now, as 0.2.5 said).
+fn every_task_dates(ctx: &Ctx, b: &Baseline, key: &str) -> bool {
+    ctx.every_task
+        && match ctx.view {
+            Some(v) => !v.contains(key),
+            None => b.answered.contains(crate::autostart::seen::FULL_TASKS),
+        }
 }
 
 /// What a weak "added" date is called: only the key's last change, the entry may be older.

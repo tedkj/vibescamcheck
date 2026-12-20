@@ -259,6 +259,8 @@ struct BuildIn {
     baseline: Option<Baseline>,
     /// The window runs as administrator: its ordinary look reads every task.
     elevated: bool,
+    /// The tasks this account's own view listed before a Full scan (`ScanState::view`).
+    view: Option<Arc<std::collections::BTreeSet<String>>>,
     list: List,
     now: i64,
     days: i64,
@@ -272,7 +274,7 @@ impl BuildIn {
         let ident = |p: &Path| signs.get(&p.to_string_lossy().to_lowercase()).and_then(|x| x.1);
         let offset = self.offset.clone();
         let local = move |t: i64| t + offset(t);
-        let ctx = FCtx { list: &self.list, sign: &sign, now: self.now, days: self.days, kept: &self.kept, ident: &ident, baseline: self.baseline.as_ref(), every_task: self.elevated || crate::findings::every_task(&self.look), local: &local };
+        let ctx = FCtx { list: &self.list, sign: &sign, now: self.now, days: self.days, kept: &self.kept, ident: &ident, baseline: self.baseline.as_ref(), every_task: self.elevated || crate::findings::every_task(&self.look), view: if self.elevated { None } else { self.view.as_deref() }, local: &local };
         crate::findings::build(&self.look, &ctx)
     }
 }
@@ -346,6 +348,9 @@ struct ScanState {
     asked: HashSet<String>,
     sign_total: usize,
     seen_recorded: bool,
+    /// The tasks this account's own view listed, kept when a Full scan replaces them: they are
+    /// still dated by the view's looks.
+    view: Option<Arc<std::collections::BTreeSet<String>>>,
 }
 
 impl ScanState {
@@ -1877,6 +1882,10 @@ impl App {
             Ok((part, own)) => {
                 let (hidden, unread) = {
                     let mut st = self.st.borrow_mut();
+                    if st.scan.view.is_none() {
+                        let view = st.scan.look.entries.iter().filter(|e| e.location == Location::LogonTask && !e.anonymous()).map(|e| e.key.clone()).collect();
+                        st.scan.view = Some(Arc::new(view));
+                    }
                     let look = Arc::make_mut(&mut st.scan.look);
                     scan::take(look, part);
                     // A key this account is denied by design, read now: quiet or a warning.
@@ -1912,6 +1921,7 @@ impl App {
             kept: st.kept.prints(&st.guid),
             baseline: (!st.baseline.known.is_empty() || st.baseline.last_look.is_some()).then(|| st.baseline.clone()),
             elevated: st.elevated,
+            view: st.scan.view.clone(),
             list: self.svc.list.clone(),
             now: self.now(),
             days: st.prefs.days(),
