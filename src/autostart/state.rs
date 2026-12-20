@@ -65,8 +65,6 @@ pub struct Store<T> {
     /// Never written (a portable copy whose data folder is a link, or one found read-only at
     /// start): the changes wait in memory.
     memory_only: Arc<AtomicBool>,
-    /// `refuse_link`: a portable copy's file, never written through a folder that is a link.
-    refuse_link: bool,
 }
 
 impl<T> Clone for Store<T> {
@@ -86,7 +84,6 @@ impl<T> Clone for Store<T> {
             not_ours: self.not_ours.clone(),
             not_ours_told: self.not_ours_told.clone(),
             memory_only: self.memory_only.clone(),
-            refuse_link: self.refuse_link,
         }
     }
 }
@@ -162,7 +159,6 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
             not_ours: Default::default(),
             not_ours_told: Default::default(),
             memory_only: Default::default(),
-            refuse_link: false,
         }
     }
 
@@ -170,20 +166,6 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
     /// journal's lock across processes first (`store_lock::for_window`).
     pub fn locked(self) -> Store<T> {
         Store { locked: true, ..self }
-    }
-
-    /// With `yes`, a store that reads its file but never writes, renames or locks anything there
-    /// (a portable copy whose data folder is a link): the changes wait in memory, as on a
-    /// read-only stick.
-    pub fn memory_only(self, yes: bool) -> Store<T> {
-        Store { memory_only: Arc::new(AtomicBool::new(yes)), ..self }
-    }
-
-    /// With `yes` (a portable copy's file, in a folder anyone holding the stick can change), a
-    /// locked store never writes through a file folder that has become a link since start. An
-    /// installed copy's files are written by path, as always.
-    pub fn refuse_link(self, yes: bool) -> Store<T> {
-        Store { refuse_link: yes, ..self }
     }
 
     /// From now on this store (every clone of it) writes, renames and locks nothing, for as long
@@ -217,20 +199,6 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
         };
         *lock(&self.own) = v.clone();
         v
-    }
-
-    /// Reads the file again and takes it as this window's copy, for a file another program writes
-    /// too (the companion's batches in the journal). Only a file that reads and parses is taken:
-    /// one that is missing, garbled or cannot be read right now leaves the copy as it was. Changes
-    /// not written yet stay queued and still show on top (`current`). Waits for a write of this
-    /// store that is under way, so call it off the UI thread.
-    pub fn refresh(&self) {
-        let _w = lock(&self.write);
-        if let Ok(b) = self.read_now()
-            && let Ok(v) = serde_json::from_slice::<T>(&b)
-        {
-            *lock(&self.own) = v;
-        }
     }
 
     /// The file's bytes, read without the lock. A companion puts a `locked` store's file in place
@@ -397,12 +365,6 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
     fn write_changes(&self, wait: std::time::Duration) -> Result<(), crate::store_lock::Blocked> {
         let n = lock(&self.changes).len();
         if n == 0 || self.memory_only.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        // A portable copy's file another program writes too is written only under its lock, and
-        // no lock is taken in a folder that is a link (it could lead anywhere): nothing is
-        // written through one without the lock either. The changes wait in memory.
-        if self.locked && self.refuse_link && self.path.parent().is_some_and(crate::portable::is_link) {
             return Ok(());
         }
         // A fresh portable copy has no VibeScamCheck-data yet, and the lock makes only the data
