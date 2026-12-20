@@ -530,10 +530,22 @@ fn blocked_words(b: crate::store_lock::Blocked) -> &'static str {
     }
 }
 
+/// The start of what a window run as administrator says when the way to a browser profile folder
+/// goes through a link (`hold_profile`'s `link`).
+const PROFILE_LINK: &str = "the browser profile folder is reached through a link, which a window run as administrator does not follow";
+/// What it says when the folder is gone or could not be opened (`hold_profile`'s other word).
+const PROFILE_GONE: &str = "the browser profile folder is gone or could not be opened";
+
 /// Why a window run as administrator would not take a browser profile folder (`hold_profile`'s
-/// word), in the command line's words.
-fn profile_refused(why: &str) -> &'static str {
-    if why == "link" { crate::cli::PROFILE_MOVED } else { "the browser profile folder is not on this PC's own disk" }
+/// word), for a clean-up or (`undo`) its Undo: a link names the window that does follow it. A
+/// folder that changed after the backup is `PROFILE_MOVED`'s.
+fn profile_refused(why: &str, undo: bool) -> String {
+    match (why == "link", undo) {
+        (true, false) => format!("{PROFILE_LINK}: clean up from a window that is not run as administrator"),
+        (true, true) => format!("{PROFILE_LINK}: undo it from a window that is not run as administrator"),
+        (false, false) => format!("{PROFILE_GONE}: nothing was changed"),
+        (false, true) => PROFILE_GONE.to_string(),
+    }
 }
 
 /// The data folder by the final path of the folder above it (`portable::final_path`: every link
@@ -1042,7 +1054,7 @@ impl Ctx {
         let held = if self.elevated {
             match crate::cli::hold_profile(&work) {
                 Ok(h) => Some(h),
-                Err(why) => return fail(item, format!("{}: nothing was changed", profile_refused(why))),
+                Err(why) => return fail(item, profile_refused(why, false)),
             }
         } else {
             None
@@ -1163,7 +1175,7 @@ impl Ctx {
         let held = if self.elevated {
             match crate::cli::hold_profile(&dn.dir) {
                 Ok(h) => Some(h),
-                Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why)), ToastKind::Error),
+                Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why, true)), ToastKind::Error),
             }
         } else {
             None
