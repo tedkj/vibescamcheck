@@ -1019,10 +1019,14 @@ impl Ctx {
 
     /// The clean-up: the browser closed (checked again), the backup, the change, read back.
     fn clean(&self, d: CleanDlg) -> Msg {
-        let plan = Plan { browser: d.browser, dir: d.dir.clone(), folder: d.folder.clone(), sites: d.sites.iter().filter(|s| s.3).map(|s| s.0.clone()).collect(), stop_asking: d.stop };
+        // A window run as administrator does the whole job on the folder it holds (below), never
+        // again by the scan's path: a link above the AppData folder on that path is not held, and
+        // another program of the account could swap it. The record keeps the scan's path.
+        let work = if self.elevated { real_profile_folder(&*self.m, &d.dir) } else { d.dir.clone() };
+        let plan = Plan { browser: d.browser, dir: work.clone(), folder: d.folder.clone(), sites: d.sites.iter().filter(|s| s.3).map(|s| s.0.clone()).collect(), stop_asking: d.stop };
         let mut item = Item { key: format!("notif|{}", d.profile), name: d.display.clone(), change: Change::Clean(cleaner::Done { browser: d.browser, dir: d.dir.clone(), folder: d.folder.clone(), sites: Vec::new(), default: None, user_js: None, skipped: Vec::new(), backup: None, hashes: Vec::new(), since: Vec::new(), pc_name: None }), undo_of: None, read: None };
         let fail = |item: Item, why: String| Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(why)) }], errors: Vec::new(), notes: Vec::new(), warn: Vec::new(), declined: false };
-        match Ctx::browser_state(&*self.m, d.browser, &d.dir) {
+        match Ctx::browser_state(&*self.m, d.browser, &work) {
             BrowserState::Closed => {}
             BrowserState::Running(..) => return fail(item, format!("{} is running: close it first", d.browser.name())),
             BrowserState::Unknown(e) => return fail(item, format!("whether {} runs could not be told ({e})", d.browser.name())),
@@ -1034,7 +1038,7 @@ impl Ctx {
         // backup and before the change. Another program of the account could otherwise swap it
         // for a link to a folder only an administrator may read or write.
         let held = if self.elevated {
-            match crate::cli::hold_profile(&real_profile_folder(&*self.m, &d.dir)) {
+            match crate::cli::hold_profile(&work) {
                 Ok(h) => Some(h),
                 Err(why) => return fail(item, format!("{}: nothing was changed", profile_refused(why))),
             }
@@ -1108,6 +1112,7 @@ impl Ctx {
         let r = cleaner::apply(&plan, now, &id6(&rec.id));
         match r {
             Ok((mut dn, left)) => {
+                dn.dir = d.dir.clone();
                 dn.backup = Some(dest.clone());
                 dn.hashes = hashes;
                 dn.pc_name = pc_name;
@@ -1142,6 +1147,10 @@ impl Ctx {
     fn clean_undo(&self, of: Record, busy: &std::cell::Cell<Option<crate::store_lock::Blocked>>) -> Msg {
         let Change::Clean(dn) = &of.change else { return Msg::Told("not a clean-up".into(), ToastKind::Error) };
         let mut item = Item { key: of.key.clone(), name: of.name.clone(), change: Change::CleanUndo { left: Vec::new(), restored: 0 }, undo_of: Some(of.id.clone()), read: None };
+        // In a window run as administrator, done on the folder it holds, as `clean` does: the
+        // record's own path (the scan's) is not used again.
+        let work = if self.elevated { cleaner::Done { dir: real_profile_folder(&*self.m, &dn.dir), ..dn.clone() } } else { dn.clone() };
+        let dn = &work;
         match Ctx::browser_state(&*self.m, dn.browser, &dn.dir) {
             BrowserState::Closed => {}
             BrowserState::Running(..) => return Msg::Told(format!("Not undone: {} is running. Close it, then undo.", dn.browser.name()), ToastKind::Error),
@@ -1150,7 +1159,7 @@ impl Ctx {
         }
         // Held as the clean-up holds it (`clean`), in a window run as administrator.
         let held = if self.elevated {
-            match crate::cli::hold_profile(&real_profile_folder(&*self.m, &dn.dir)) {
+            match crate::cli::hold_profile(&dn.dir) {
                 Ok(h) => Some(h),
                 Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why)), ToastKind::Error),
             }
