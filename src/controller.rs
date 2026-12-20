@@ -530,49 +530,9 @@ fn blocked_words(b: crate::store_lock::Blocked) -> &'static str {
     }
 }
 
-/// The start of what a window run as administrator says when the way to a browser profile folder
-/// goes through a link (`hold_profile`'s `link`).
-const PROFILE_LINK: &str = "the browser profile folder is reached through a link, which a window run as administrator does not follow";
-/// What it says when the folder is gone or could not be opened (`hold_profile`'s other word).
-const PROFILE_GONE: &str = "the browser profile folder is gone or could not be opened";
-
-/// Why a window run as administrator would not take a browser profile folder (`hold_profile`'s
-/// word), for a clean-up or (`undo`) its Undo: a link names the window that does follow it. A
-/// folder that changed after the backup is `PROFILE_MOVED`'s.
-fn profile_refused(why: &str, undo: bool) -> String {
-    match (why == "link", undo) {
-        (true, false) => format!("{PROFILE_LINK}: clean up from a window that is not run as administrator"),
-        (true, true) => format!("{PROFILE_LINK}: undo it from a window that is not run as administrator"),
-        (false, false) => format!("{PROFILE_GONE}: nothing was changed"),
-        (false, true) => PROFILE_GONE.to_string(),
-    }
-}
-
-/// The data folder by the final path of the folder above it (`portable::final_path`: every link
-/// above resolved), its own name kept: as given when that cannot be read.
-fn real_data_folder(local: &Path) -> PathBuf {
-    match (local.parent(), local.file_name()) {
-        (Some(up), Some(name)) if !up.as_os_str().is_empty() => crate::portable::final_path(up).join(name),
-        _ => local.to_path_buf(),
-    }
-}
-
-/// A browser profile folder as a window run as administrator takes it (`hold_profile`): under the
-/// account's AppData folders (Local, Roaming) taken at their final path, as the data folder is
-/// (`real_data_folder`), so a profile in an AppData or a user folder moved with a junction or a
-/// symbolic link is cleaned where it really is, as 0.2.5 cleaned it; a link below them (at the
-/// profile folder or any folder between) is still refused.
-fn real_profile_folder(m: &dyn Machine, dir: &Path) -> PathBuf {
-    let f = m.folders();
-    for top in [f.local_appdata, f.appdata].into_iter().flatten() {
-        if let Ok(rest) = dir.strip_prefix(&top)
-            && !rest.as_os_str().is_empty()
-        {
-            return crate::portable::final_path(&top).join(rest);
-        }
-    }
-    dir.to_path_buf()
-}
+/// What a window started as administrator says instead of cleaning up a browser or undoing a
+/// clean-up: both change only the user's own browser files and never need administrator rights.
+const CLEAN_AS_ADMIN: &str = "Browser clean-up changes only your own browser settings and needs no administrator rights. Start VibeScamCheck normally, not as administrator, to clean up.";
 
 /// A fresh id: the time and 8 random hex digits (journal records, the session).
 fn fresh_id(now: i64) -> String {
@@ -684,8 +644,6 @@ struct Ctx {
     local_data: PathBuf,
     /// Portable: which words say when a kept backup goes (`backup_goes`).
     portable: bool,
-    /// The window runs as administrator: a clean-up's backup is made by handle (`backup_held`).
-    elevated: bool,
 }
 
 impl Ctx {
@@ -1028,57 +986,24 @@ impl Ctx {
 
     /// The clean-up: the browser closed (checked again), the backup, the change, read back.
     fn clean(&self, d: CleanDlg) -> Msg {
-        // A window run as administrator does the whole job on the folder it holds (below), never
-        // again by the scan's path: a link above the AppData folder on that path is not held, and
-        // another program of the account could swap it. The record keeps the scan's path.
-        let work = if self.elevated { real_profile_folder(&*self.m, &d.dir) } else { d.dir.clone() };
-        let plan = Plan { browser: d.browser, dir: work.clone(), folder: d.folder.clone(), sites: d.sites.iter().filter(|s| s.3).map(|s| s.0.clone()).collect(), stop_asking: d.stop };
+        let plan = Plan { browser: d.browser, dir: d.dir.clone(), folder: d.folder.clone(), sites: d.sites.iter().filter(|s| s.3).map(|s| s.0.clone()).collect(), stop_asking: d.stop };
         let mut item = Item { key: format!("notif|{}", d.profile), name: d.display.clone(), change: Change::Clean(cleaner::Done { browser: d.browser, dir: d.dir.clone(), folder: d.folder.clone(), sites: Vec::new(), default: None, user_js: None, skipped: Vec::new(), backup: None, hashes: Vec::new(), since: Vec::new(), pc_name: None }), undo_of: None, read: None };
         let fail = |item: Item, why: String| Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(why)) }], errors: Vec::new(), notes: Vec::new(), warn: Vec::new(), declined: false };
-        match Ctx::browser_state(&*self.m, d.browser, &work) {
+        match Ctx::browser_state(&*self.m, d.browser, &d.dir) {
             BrowserState::Closed => {}
             BrowserState::Running(..) => return fail(item, format!("{} is running: close it first", d.browser.name())),
             BrowserState::Unknown(e) => return fail(item, format!("whether {} runs could not be told ({e})", d.browser.name())),
             BrowserState::Checking => return fail(item, "not checked".into()),
         }
-        // A window run as administrator takes the profile folder as the command line's apply
-        // does: walked with no link on the way below the account's AppData folders
-        // (`real_profile_folder`) and held, then proved the same folder after the
-        // backup and before the change. Another program of the account could otherwise swap it
-        // for a link to a folder only an administrator may read or write.
-        let held = if self.elevated {
-            match crate::cli::hold_profile(&work) {
-                Ok(h) => Some(h),
-                Err(why) => return fail(item, profile_refused(why, false)),
-            }
-        } else {
-            None
-        };
-        let moved = || held.as_ref().is_some_and(|h| !crate::cli::still(h));
         let mut rec = self.record(&item, Status::Pending);
         let now = (self.now)();
         let name = cleaner::backup_name(now + (self.offset)(now), &id6(&rec.id));
         let dest = cleaner::backup_dir(&self.local_data, &self.guid, d.browser, &d.folder, &name);
-        // A failed backup removes only the folder it made itself. A window run as administrator
-        // makes and writes it by handle, as the command line's apply does: the data folder is the
-        // account's own, and another program of the account could turn a path in it elsewhere.
-        // The walk starts at the data folder's real place: the folder above it is taken at its
-        // final path (by handle), so AppData moved with a symbolic link or a junction still works,
-        // while a link at the data folder itself or below it is still refused.
-        let made = if self.elevated {
-            let real = real_data_folder(&self.local_data);
-            cleaner::backup_held(&plan, &real, &cleaner::backup_dir(&real, &self.guid, d.browser, &d.folder, &name))
-        } else {
-            cleaner::backup(&plan, &dest)
-        };
-        let hashes = match made {
+        // A failed backup removes only the folder it made itself.
+        let hashes = match cleaner::backup(&plan, &dest) {
             Ok(h) => h,
             Err(e) => return fail(item, format!("the backup failed ({e}): nothing was changed")),
         };
-        if moved() {
-            cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest));
-            return fail(item, format!("{}: nothing was changed", crate::cli::PROFILE_MOVED));
-        }
         // The PC's name goes with the backup, so the start-up dialog can say where a kept one came
         // from.
         let pc_name = Some(text::clean_max(&self.m.computer_name(), 60)).filter(|n| !n.trim().is_empty());
@@ -1094,6 +1019,7 @@ impl Ctx {
             let warn = if cleaner::remove_backups(&self.local_data, std::slice::from_ref(&dest)) == 1 { Vec::new() } else { vec![format!("{}: its backup could not be deleted, and the Journal has no record of it: it is in {}. Delete that folder by hand.", item.name, text::clean(&dest.to_string_lossy()))] };
             return Msg::Changed { done: vec![Done { item, status: Some(Status::Failed(blocked_words(b).into())) }], errors: Vec::new(), notes: Vec::new(), warn, declined: false };
         }
+        let r = cleaner::apply(&plan, now, &id6(&rec.id));
         // The backup (the customer's whole Preferences or Firefox files: the
         // account, the sites visited) lives only while its clean-up runs. Once the job is closed
         // it goes, this one's only: done (its Undo is the recorded inverse edit, never the
@@ -1110,18 +1036,8 @@ impl Ctx {
                 }
             }
         };
-        if moved() {
-            rec.status = Status::Failed(format!("{}: nothing was changed", crate::cli::PROFILE_MOVED));
-            self.write(&rec);
-            let mut notes = Vec::new();
-            drop_backup(&mut rec, &mut notes);
-            self.write(&rec);
-            return Msg::Changed { done: vec![Done { item, status: Some(rec.status) }], errors: Vec::new(), notes, warn: Vec::new(), declined: false };
-        }
-        let r = cleaner::apply(&plan, now, &id6(&rec.id));
         match r {
             Ok((mut dn, left)) => {
-                dn.dir = d.dir.clone();
                 dn.backup = Some(dest.clone());
                 dn.hashes = hashes;
                 dn.pc_name = pc_name;
@@ -1156,25 +1072,12 @@ impl Ctx {
     fn clean_undo(&self, of: Record, busy: &std::cell::Cell<Option<crate::store_lock::Blocked>>) -> Msg {
         let Change::Clean(dn) = &of.change else { return Msg::Told("not a clean-up".into(), ToastKind::Error) };
         let mut item = Item { key: of.key.clone(), name: of.name.clone(), change: Change::CleanUndo { left: Vec::new(), restored: 0 }, undo_of: Some(of.id.clone()), read: None };
-        // In a window run as administrator, done on the folder it holds, as `clean` does: the
-        // record's own path (the scan's) is not used again.
-        let work = if self.elevated { cleaner::Done { dir: real_profile_folder(&*self.m, &dn.dir), ..dn.clone() } } else { dn.clone() };
-        let dn = &work;
         match Ctx::browser_state(&*self.m, dn.browser, &dn.dir) {
             BrowserState::Closed => {}
             BrowserState::Running(..) => return Msg::Told(format!("Not undone: {} is running. Close it, then undo.", dn.browser.name()), ToastKind::Error),
             BrowserState::Unknown(e) => return Msg::Told(format!("Not undone: whether {} runs could not be told ({e}).", dn.browser.name()), ToastKind::Error),
             BrowserState::Checking => return Msg::Told("Not undone.".into(), ToastKind::Error),
         }
-        // Held as the clean-up holds it (`clean`), in a window run as administrator.
-        let held = if self.elevated {
-            match crate::cli::hold_profile(&dn.dir) {
-                Ok(h) => Some(h),
-                Err(why) => return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), profile_refused(why, true)), ToastKind::Error),
-            }
-        } else {
-            None
-        };
         let mut rec = self.record(&item, Status::Pending);
         // Its record on disk first, or nothing is undone.
         if let Some(b) = busy.get().or_else(|| self.write_first(std::slice::from_ref(&rec)).err()) {
@@ -1183,8 +1086,7 @@ impl Ctx {
             return Msg::Told(format!("{} ({}): not undone: {}.", text::clean(&of.name), of.change.words(), blocked_words(b)), ToastKind::Error);
         }
         let mut notes = Vec::new();
-        let undone = if held.as_ref().is_some_and(|h| !crate::cli::still(h)) { Err(format!("{}: nothing was changed", crate::cli::PROFILE_MOVED)) } else { cleaner::undo(dn, &id6(&rec.id)) };
-        match undone {
+        match cleaner::undo(dn, &id6(&rec.id)) {
             Ok(u) => {
                 if !u.left.is_empty() {
                     notes.push(format!("{} changed {} since: left as {}: {}", dn.browser.name(), crate::text::count(u.left.len(), "site", "sites"), if u.left.len() == 1 { "it is" } else { "they are" }, u.left.join(", ")));
@@ -2706,7 +2608,7 @@ impl App {
 
     fn ctx(&self) -> Ctx {
         let st = self.st.borrow();
-        Ctx { m: self.svc.m.clone(), elevator: self.svc.elevator.clone(), journal: self.journal_store.clone(), guid: if st.guid.is_empty() { "unknown-pc".into() } else { st.guid.clone() }, session: self.session.clone(), now: self.svc.now.clone(), offset: self.svc.offset.clone(), local_data: self.svc.setup.paths.local_data.clone(), portable: self.svc.setup.portable.is_some(), elevated: st.elevated }
+        Ctx { m: self.svc.m.clone(), elevator: self.svc.elevator.clone(), journal: self.journal_store.clone(), guid: if st.guid.is_empty() { "unknown-pc".into() } else { st.guid.clone() }, session: self.session.clone(), now: self.svc.now.clone(), offset: self.svc.offset.clone(), local_data: self.svc.setup.paths.local_data.clone(), portable: self.svc.setup.portable.is_some() }
     }
 
     fn run_batch(&self, direct: Vec<Item>, admin: Vec<(Job, Vec<Item>)>, words: &str) {
@@ -2898,6 +2800,11 @@ impl App {
     // ---------- the notification cleaner ----------
 
     fn open_clean(&self, profile: &str) {
+        // A window started as administrator only says why it does not clean up.
+        if self.svc.m.raised() {
+            self.toast(CLEAN_AS_ADMIN, ToastKind::Info, None);
+            return;
+        }
         let found = {
             let st = self.st.borrow();
             let mut out = None;
@@ -3138,13 +3045,19 @@ impl App {
         let mut direct = Vec::new();
         let mut admin: Vec<(Job, Vec<Item>)> = Vec::new();
         let mut cleans: Vec<Record> = Vec::new();
+        // A window started as administrator does not undo a clean-up, and says why.
+        let (raised, mut refused) = (self.svc.m.raised(), false);
         {
             let st = self.st.borrow();
             for id in ids {
                 let Ok(change) = st.journal.undo_change(id) else { continue };
                 let Some(r) = st.journal.get(id) else { continue };
                 if matches!(change, Change::CleanUndo { .. }) {
-                    cleans.push(r.clone());
+                    if raised {
+                        refused = true;
+                    } else {
+                        cleans.push(r.clone());
+                    }
                     continue;
                 }
                 let item = Item { key: r.key.clone(), name: r.name.clone(), change: change.clone(), undo_of: Some(id.clone()), read: None };
@@ -3160,6 +3073,9 @@ impl App {
             }
         }
         admin.sort_by_key(|(j, _)| *j);
+        if refused {
+            self.toast(CLEAN_AS_ADMIN, ToastKind::Info, None);
+        }
         let words = if direct.is_empty() && admin.is_empty() { "Undoing the clean-up…" } else { "Undoing…" };
         self.run_undo(cleans, direct, admin, words);
     }

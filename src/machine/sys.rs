@@ -916,6 +916,10 @@ impl Machine for SystemMachine {
         crate::helper::elevated()
     }
 
+    fn raised(&self) -> bool {
+        crate::helper::raised()
+    }
+
     fn recycle(&self, path: &Path, hwnd: isize) -> Result<(), String> {
         recycle_one(path, hwnd)
     }

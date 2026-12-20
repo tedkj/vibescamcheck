@@ -1184,6 +1184,24 @@ pub mod sys {
         ok && e.TokenIsElevated != 0
     }
 
+    /// The process runs as the raised half of a split token (UAC's run as administrator: its
+    /// token's TokenElevationType is Full). With UAC off an administrator's every process is
+    /// elevated but none is raised.
+    pub fn raised() -> bool {
+        let mut tok: HANDLE = std::ptr::null_mut();
+        // SAFETY: the current process's token, query only; closed below.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) } == 0 {
+            return false;
+        }
+        let mut kind: TOKEN_ELEVATION_TYPE = 0;
+        let mut n = 0u32;
+        // SAFETY: our token handle, an out value and its size.
+        let ok = unsafe { GetTokenInformation(tok, TokenElevationType, (&mut kind as *mut TOKEN_ELEVATION_TYPE).cast(), size_of::<TOKEN_ELEVATION_TYPE>() as u32, &mut n) } != 0;
+        // SAFETY: the handle opened above, closed once.
+        unsafe { CloseHandle(tok) };
+        ok && kind == TokenElevationTypeFull
+    }
+
     /// A security descriptor whose DACL allows the current user and elevated Administrators (read
     /// and write). The Administrators entry matches only an elevated token: when a standard user
     /// types an administrator's password at the Windows prompt, the helper runs as that
@@ -1754,7 +1772,7 @@ pub mod sys {
 }
 
 #[cfg(windows)]
-pub use sys::{elevated, own_exe, same_file};
+pub use sys::{elevated, own_exe, raised, same_file};
 
 /// The helper's whole life (`VibeScamCheck.exe --helper <job> <pipe>`): the exit code.
 /// 2: bad arguments or request, 3: not elevated, 4: the hard limit, 5: the pipe or its server was

@@ -314,6 +314,9 @@ impl<M: Machine> Machine for Seam<M> {
     fn elevated(&self) -> bool {
         self.m.elevated()
     }
+    fn raised(&self) -> bool {
+        self.m.raised()
+    }
     fn recycle(&self, path: &Path, hwnd: isize) -> Result<(), String> {
         if !self.inside(path) {
             return Err(REFUSED.into());

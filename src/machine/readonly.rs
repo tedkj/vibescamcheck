@@ -526,6 +526,9 @@ impl<M: Machine> Machine for ReadOnly<M> {
     fn elevated(&self) -> bool {
         self.m.elevated()
     }
+    fn raised(&self) -> bool {
+        self.m.raised()
+    }
     fn recycle(&self, _: &Path, _: isize) -> Result<(), String> {
         Err(REFUSED.into())
     }

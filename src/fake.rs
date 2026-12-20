@@ -494,6 +494,11 @@ impl Machine for FakeMachine {
         self.elevated.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The fake PC has UAC on: an elevated run is the raised half of a split token.
+    fn raised(&self) -> bool {
+        self.elevated()
+    }
+
     fn recycle(&self, path: &Path, _hwnd: isize) -> Result<(), String> {
         if let Some(e) = self.recycle_error.lock().unwrap().clone() {
             return Err(e);

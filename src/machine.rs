@@ -176,6 +176,9 @@ pub trait Machine: Pc {
     /// This process runs elevated (its token's TokenElevation): a key Windows denies only to an
     /// account without administrator rights is then no denial by design.
     fn elevated(&self) -> bool;
+    /// This process runs as the raised half of a split token (UAC's run as administrator); false
+    /// with UAC off, where every process of an administrator is elevated.
+    fn raised(&self) -> bool;
     /// Move one file to the Recycle Bin (`IFileOperation`), the window as owner.
     fn recycle(&self, path: &Path, hwnd: isize) -> Result<(), String>;
     /// Start `program` with `args` through the shell (the uninstaller asks for administrator

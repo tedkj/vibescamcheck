@@ -234,6 +234,9 @@ impl<M: Machine> Machine for Direct<M> {
     fn elevated(&self) -> bool {
         self.ro.elevated()
     }
+    fn raised(&self) -> bool {
+        self.ro.raised()
+    }
     fn recycle(&self, path: &Path, hwnd: isize) -> Result<(), String> {
         if !self.allow.recycle.iter().any(|p| p == path) {
             return Err(REFUSED.into());
