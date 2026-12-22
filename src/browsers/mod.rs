@@ -497,7 +497,8 @@ pub struct ProfileRead {
     pub notes: Vec<String>,
     /// The notification part could not be read (Firefox's database), while the rest could.
     pub sites_error: Option<String>,
-    /// What a cap left out (`cut_words`): the profile is read in part.
+    /// What a cap left out (`cut_words`), or an extension file that could not be read: the
+    /// profile is read in part.
     pub cut: Vec<String>,
 }
 

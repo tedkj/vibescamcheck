@@ -1849,7 +1849,7 @@ impl Masker {
                     r.sites.retain(|s| s.setting == 1 && s.modified.is_some_and(|m| m >= since));
                     self.older.push((kind, p.folder.clone(), older));
                 }
-                for n in r.notes.iter_mut() {
+                for n in r.notes.iter_mut().chain(r.cut.iter_mut()) {
                     *n = self.text(n);
                 }
                 r.sites_error = self.opt_text(&r.sites_error);

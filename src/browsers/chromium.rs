@@ -157,7 +157,7 @@ pub fn read_profile_in(pdir: &Path, files: &ExtFiles) -> Result<ProfileRead, Str
             None
         }
         Err(e) => {
-            r.notes.push(format!("Secure Preferences could not be read ({e}): extensions as Preferences has them"));
+            r.cut.push(format!("Secure Preferences could not be read ({e}): extensions as Preferences has them"));
             None
         }
     };

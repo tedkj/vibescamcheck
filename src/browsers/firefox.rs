@@ -114,10 +114,10 @@ pub fn read_profile(dir: &Path, scratch: &Path) -> ProfileRead {
                     r.cut.push(super::cut_words(super::MAX_EXTENSIONS, "add-ons"));
                 }
             }
-            Err(_) => r.notes.push("extensions.json could not be read (garbled): add-ons not listed".into()),
+            Err(_) => r.cut.push("extensions.json could not be read (garbled): add-ons not listed".into()),
         },
         Ok(None) => {}
-        Err(e) => r.notes.push(format!("extensions.json could not be read ({e}): add-ons not listed")),
+        Err(e) => r.cut.push(format!("extensions.json could not be read ({e}): add-ons not listed")),
     }
     match read_sites(dir, scratch) {
         Ok(mut s) => {
