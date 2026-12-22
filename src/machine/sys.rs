@@ -715,7 +715,7 @@ fn installer_said(program: &Path, h: &Ph) -> Result<(), String> {
     match code {
         0 | 1641 | 3010 => Ok(()),
         1602 => Err("it was cancelled".into()),
-        c => Err(format!("Windows Installer did not remove it: {} (code {c})", text::os_words(c))),
+        c => Err(format!("Windows Installer did not remove it: {}", text::os_words(c))),
     }
 }
 
