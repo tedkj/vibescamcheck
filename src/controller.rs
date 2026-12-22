@@ -891,7 +891,8 @@ impl Ctx {
         Msg::Changed { done, errors, notes, warn, declined }
     }
 
-    /// The program's own uninstaller, run until it ends; journaled as done when it ran.
+    /// The program's own uninstaller, run until it ends; journaled as done when it ran (Windows
+    /// Installer: when its exit code says so).
     fn uninstall(&self, key: String, name: String, u: Uninstaller, hwnd: isize) -> Msg {
         let it = Item { key, name: name.clone(), change: Change::Uninstall { name, command: u.shown.clone() }, undo_of: None, read: None };
         let mut rec = self.record(&it, Status::Pending);
@@ -2670,7 +2671,11 @@ impl App {
                         st.queue.retain(|q| !(q.key == d.item.key && q.change == d.item.change));
                         match status {
                             Status::Done => any = true,
-                            Status::Failed(w) => not_done.push(format!("{}: {w}", d.item.name)),
+                            Status::Failed(w) => {
+                                // An uninstaller that failed may have changed things: looked at again.
+                                any |= matches!(d.item.change, Change::Uninstall { .. });
+                                not_done.push(format!("{}: {w}", d.item.name));
+                            }
                             Status::Pending => not_done.push(format!("{}: unknown whether it was made (the journal settles it at the next start)", d.item.name)),
                         }
                     }

@@ -700,6 +700,25 @@ impl Pc for SystemMachine {
     }
 }
 
+/// What an uninstaller that ended says of itself. Windows Installer's exit code tells whether it
+/// was done (0, or done with a restart: 1641, 3010), cancelled (1602) or failed; any other
+/// uninstaller's code is not reliable, so its end counts as done.
+fn installer_said(program: &Path, h: &Ph) -> Result<(), String> {
+    if !program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("msiexec.exe")) {
+        return Ok(());
+    }
+    let mut code = 0u32;
+    // SAFETY: an open process handle and an out value.
+    if unsafe { windows_sys::Win32::System::Threading::GetExitCodeProcess(h.0, &mut code) } == 0 {
+        return Ok(());
+    }
+    match code {
+        0 | 1641 | 3010 => Ok(()),
+        1602 => Err("it was cancelled".into()),
+        c => Err(format!("Windows Installer did not remove it: {} (code {c})", text::os_words(c))),
+    }
+}
+
 impl Machine for SystemMachine {
     fn reg_subkeys(&self, hive: Hive, path: &str) -> Result<Option<Vec<String>>, String> {
         let Some(k) = open(hive, path, KEY_ENUMERATE_SUB_KEYS)? else { return Ok(None) };
@@ -952,8 +971,8 @@ impl Machine for SystemMachine {
             if WaitForSingleObject(h.0, limit.as_millis().min(u32::MAX as u128 - 1) as u32) != 0 {
                 return Err(format!("it is still running after {} minutes", limit.as_secs() / 60));
             }
+            installer_said(program, &h)
         }
-        Ok(())
     }
 
     /// The command line's uninstall route: the program and arguments the window would hand
@@ -982,7 +1001,7 @@ impl Machine for SystemMachine {
         let env = child_environment();
         // SAFETY: zeroed plain structs with their size set; the strings and the environment block
         // outlive the call; the handles it gives are closed below.
-        let r = unsafe {
+        let (r, said) = unsafe {
             let mut si: STARTUPINFOW = std::mem::zeroed();
             si.cb = size_of::<STARTUPINFOW>() as u32;
             si.dwFlags = STARTF_USESHOWWINDOW;
@@ -996,10 +1015,11 @@ impl Machine for SystemMachine {
             }
             CloseHandle(pi.hThread);
             let h = Ph(pi.hProcess);
-            WaitForSingleObject(h.0, limit.as_millis().min(u32::MAX as u128 - 1) as u32)
+            let r = WaitForSingleObject(h.0, limit.as_millis().min(u32::MAX as u128 - 1) as u32);
+            (r, installer_said(program, &h))
         };
         match r {
-            WAIT_OBJECT_0 => Ok(()),
+            WAIT_OBJECT_0 => said,
             WAIT_TIMEOUT => Err(format!("it is still running after {} minutes", limit.as_secs() / 60)),
             _ => Err(format!("it was started, but waiting for it failed ({})", io_words(&std::io::Error::last_os_error()))),
         }
