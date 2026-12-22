@@ -126,7 +126,7 @@ pub fn scam_pc(tree: &Tree) -> FakeMachine {
     // AnyDesk in the common startup folder too.
     m.pc.set_lnk(r"C:\ProgramData\Startup\AnyDesk.lnk", Ok(Lnk { path: ANYDESK.into(), args: "--control".into() }));
     // A daily task with an unsigned program in AppData, registered three days ago.
-    m.pc.add_task(TaskRaw { path: r"\Microsoft Update Check".into(), enabled: true, state: 3, last_run: 0.0, last_result: 0x41303, xml: r#"<Task><RegistrationInfo><Date>2026-10-19T10:00:00</Date><Author>DESK\ted</Author></RegistrationInfo><Triggers><TimeTrigger/></Triggers><Actions><Exec><Command>C:\Users\ted\AppData\Roaming\upd\updchk.exe</Command></Exec></Actions></Task>"#.into() }); // offpc-ok: a time
+    m.pc.add_task(TaskRaw { path: r"\Microsoft Update Check".into(), enabled: true, state: 3, last_run: 0.0, last_result: 0x41303, file_created: None, xml: r#"<Task><RegistrationInfo><Date>2026-10-19T10:00:00</Date><Author>DESK\ted</Author></RegistrationInfo><Triggers><TimeTrigger/></Triggers><Actions><Exec><Command>C:\Users\ted\AppData\Roaming\upd\updchk.exe</Command></Exec></Actions></Task>"#.into() }); // offpc-ok: a time
     m.pc.add_file_at(r"C:\Users\ted\AppData\Roaming\upd\updchk.exe", days_ago(3));
     // Saved this week: a script, a signed installer, a Microsoft tool.
     m.add_saved(r"C:\Users\ted\Downloads\invoice.pdf.js", days_ago(1), Ok(None));

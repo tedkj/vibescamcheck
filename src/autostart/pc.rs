@@ -182,6 +182,9 @@ pub struct TaskRaw {
     pub last_run: f64,
     pub last_result: i32,
     pub xml: String,
+    /// When its file was made (FILETIME), as the helper reads it for a Full scan; None from Task
+    /// Scheduler itself.
+    pub file_created: Option<u64>,
 }
 
 /// The service manager's list, and the services whose settings could not be read (name, why).

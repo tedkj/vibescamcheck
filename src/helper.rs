@@ -169,7 +169,7 @@ const MAX_PATH_BYTES: usize = 4096;
 /// A request's most bytes: per item its largest form (a policy's two texts), 32 bytes of the
 /// definition it is bound to (`Request::def`, a service's `def`) and its seal.
 const CAP_REQUEST: usize = 8 + 1 + 2 + MAX_ITEMS * (1 + 2 + 2 * 2048 + 2 + 2 * 2048 + 26 + 32 + 17);
-const CAP_TASK: usize = 8 + 1 + 4 + 8 + 4 + 2 + MAX_PATH_BYTES + 4 + MAX_XML;
+const CAP_TASK: usize = 8 + 1 + 4 + 8 + 4 + 2 + MAX_PATH_BYTES + 4 + MAX_XML + 8;
 const CAP_ITEM: usize = 8 + 2 + 1 + 2 + MAX_TEXT + 1 + 4;
 const CAP_UNREAD: usize = 8 + 2 + MAX_TEXT;
 /// The most bytes one job's stream may bring (10 000 tasks of 256 KiB would be 2.5 GB): the
@@ -293,6 +293,10 @@ pub fn encode(m: &Msg) -> Vec<u8> {
             let xml = if task.xml.len() > MAX_XML { "" } else { task.xml.as_str() };
             p.extend_from_slice(&(xml.len() as u32).to_le_bytes());
             p.extend_from_slice(xml.as_bytes());
+            // Last and only when known: a message without it reads as before.
+            if let Some(at) = task.file_created {
+                p.extend_from_slice(&at.to_le_bytes());
+            }
             frame(KIND_TASK, p)
         }
         Msg::Item { epoch, index, outcome, found, unkept } => {
@@ -515,7 +519,8 @@ impl Decoder {
                 }
                 let xlen = r.u32()? as usize;
                 let xml = r.text(xlen, MAX_XML)?;
-                Msg::Task { epoch, task: TaskRaw { path, enabled, state, last_run, last_result, xml } }
+                let file_created = if r.0.is_empty() { None } else { Some(r.u64()?) };
+                Msg::Task { epoch, task: TaskRaw { path, enabled, state, last_run, last_result, xml, file_created } }
             }
             KIND_ITEM => {
                 let epoch = r.u64()?;
@@ -1739,7 +1744,9 @@ pub mod sys {
                     return 0;
                 }
             };
-            for t in tasks.into_iter().take(MAX_TASKS) {
+            for mut t in tasks.into_iter().take(MAX_TASKS) {
+                // The app may not look at a hidden task's file itself.
+                t.file_created = crate::recent::task_file_created(m, &t.path);
                 if !client.send(&Msg::Task { epoch, task: t }) {
                     return 5;
                 }

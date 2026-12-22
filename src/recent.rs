@@ -248,15 +248,17 @@ impl TaskInfo {
     }
 }
 
+/// When a task's file was made (FILETIME): None when this account may not look at it.
+pub fn task_file_created(pc: &dyn Pc, task: &str) -> Option<u64> {
+    pc.file(&PathBuf::from(format!(r"{}\System32\Tasks{task}", pc.env("SystemRoot")?))).created
+}
+
 /// Every task in `raw` with its date, command and target.
 pub fn tasks_all(pc: &dyn Pc, raw: &[TaskRaw]) -> Vec<TaskInfo> {
-    let win = pc.env("SystemRoot");
     raw.iter()
         .map(|t| {
             let mut i = TaskInfo { path: t.path.clone(), enabled: t.enabled, ..TaskInfo::default() };
-            if let Some(w) = &win {
-                i.file_created = pc.file(&PathBuf::from(format!(r"{w}\System32\Tasks{}", t.path))).created.and_then(dates::unix_from_filetime);
-            }
+            i.file_created = t.file_created.or_else(|| task_file_created(pc, &t.path)).and_then(dates::unix_from_filetime);
             match taskxml::parse(&t.xml) {
                 Err(e) => i.unreadable = Some(e),
                 Ok(def) => {

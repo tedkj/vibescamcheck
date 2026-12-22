@@ -708,16 +708,23 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
             about: About::Added { kind, name: e.name.clone(), reason: wk.to_string() },
         });
     }
+    // Tasks with no date at all, not Microsoft's and not listed under Remote: counted with the
+    // place, never dropped.
+    let mut undated = 0usize;
     if let Some(Ok(tasks)) = &look.tasks {
         for t in &tasks.all {
-            let Some((at, src)) = t.date() else { continue };
-            if at < since || taken_entries.contains(&format!("LogonTask|{}", t.path)) {
+            let date = t.date();
+            if date.is_some_and(|(at, _)| at < since) || taken_entries.contains(&format!("LogonTask|{}", t.path)) {
                 continue;
             }
             let sign = t.target.as_deref().and_then(ctx.sign);
             let il = inline(t.script, t.target.as_deref());
             let Some((sev, wk)) = added_verdict(sign.as_ref(), t.hidden, il, t.through.is_some()) else {
-                microsoft += 1;
+                microsoft += usize::from(date.is_some());
+                continue;
+            };
+            let Some((at, src)) = date else {
+                undated += 1;
                 continue;
             };
             out.push(task_finding(ctx, look, t, at, src, sev, wk, sign.as_ref(), il));
@@ -972,7 +979,7 @@ pub fn build(look: &Look, ctx: &Ctx) -> Built {
     let unlisted = if matches!(&look.services, Some(Ok(_))) { look.services_unlisted.unknown.clone() } else { Vec::new() };
     let by_windows = if matches!(&look.services, Some(Ok(_))) { look.services_unlisted.windows.clone() } else { Vec::new() };
     let partly = if matches!(&look.services, Some(Ok(_))) { look.services_unlisted.partly.clone() } else { Vec::new() };
-    Built { findings: out, microsoft, places: places(look, ctx), complete: look.complete(), tasks_full: matches!(&look.tasks, Some(Ok(t)) if t.full), unlisted, by_windows, partly }
+    Built { findings: out, microsoft, places: places(look, undated), complete: look.complete(), tasks_full: matches!(&look.tasks, Some(Ok(t)) if t.full), unlisted, by_windows, partly }
 }
 
 fn capital(s: &str) -> String {
@@ -1373,8 +1380,9 @@ fn nice(n: usize) -> String {
     out
 }
 
-/// Every place the scan reads, with its count or why not.
-pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
+/// Every place the scan reads, with its count or why not. `undated`: the tasks, not Microsoft's,
+/// that nothing dates.
+pub fn places(look: &Look, undated: usize) -> Vec<Place> {
     use PlaceKind as K;
     let mut v = Vec::new();
     let mut put = |name: &str, kind: PlaceKind, state: PlaceState| v.push(Place { name: name.into(), kind, state });
@@ -1434,7 +1442,10 @@ pub fn places(look: &Look, _ctx: &Ctx) -> Vec<Place> {
     match &look.tasks {
         None => put("Scheduled tasks", K::Tasks, PlaceState::Reading),
         Some(Ok(t)) => {
-            let words = format!("{}{}", crate::text::count(t.all.len(), "task", "tasks"), if t.full { "" } else { " (as this account sees them)" });
+            let mut words = format!("{}{}", crate::text::count(t.all.len(), "task", "tasks"), if t.full { "" } else { " (as this account sees them)" });
+            if undated > 0 {
+                words = format!("{words}, {undated} with no date, so when {} added is not known", if undated == 1 { "it was" } else { "they were" });
+            }
             // What the walk could not read (a folder's list, a task) is said, never dropped.
             let mut why: Vec<String> = match t.unread.as_slice() {
                 [] => Vec::new(),
