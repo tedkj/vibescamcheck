@@ -96,7 +96,7 @@ pub fn icon_exe(s: &str) -> Option<PathBuf> {
     (t.len() > 4 && t.to_ascii_lowercase().ends_with(".exe")).then(|| PathBuf::from(t))
 }
 
-/// Every Uninstall entry with a name, and the keys that could not be read (place, why).
+/// Every Uninstall entry with a name, and the keys and entries that could not be read (place, why).
 pub fn installed(m: &dyn Machine) -> (Vec<Installed>, Vec<(String, String)>) {
     let mut out = Vec::new();
     let mut failed = Vec::new();
@@ -111,6 +111,12 @@ pub fn installed(m: &dyn Machine) -> (Vec<Installed>, Vec<(String, String)>) {
         };
         for k in subs {
             let path = format!(r"{base}\{k}");
+            // An entry that cannot be read may be a program hidden from this account: said. One
+            // with no name (a component) is none.
+            if let Err(e) = m.reg_value(hive, &path, &"DisplayName".encode_utf16().collect::<Vec<u16>>()) {
+                failed.push((format!(r"{}\{path}", hive.name()), e));
+                continue;
+            }
             let Some(name) = text_value(m, hive, &path, "DisplayName") else { continue };
             let installed = text_value(m, hive, &path, "InstallDate").and_then(|d| parse_install_date(&d)).and_then(|(y, mo, d)| m.local_to_unix(y, mo, d, 0, 0, 0));
             let changed = m.reg_last_write(hive, &path).ok().flatten().and_then(dates::unix_from_filetime);
