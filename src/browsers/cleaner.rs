@@ -435,6 +435,20 @@ fn read_text(p: &Path) -> Result<Option<String>, String> {
     super::read_capped(p).map(|o| o.map(|b| crate::machine::decode_text(&b)))
 }
 
+/// Missing means Firefox's default. An unreadable value cannot safely be treated as missing.
+fn firefox_prefs(path: &Path) -> Result<String, String> {
+    let text = read_text(path).map_err(|e| format!("Firefox's notification setting is unknown because prefs.js could not be read ({e})"))?.unwrap_or_default();
+    let key = format!("\"{}\"", super::firefox::PREF);
+    if text.lines().any(|line| {
+        let l = line.trim_start();
+        let setting = l.strip_prefix("user_pref(").or_else(|| l.strip_prefix("pref("));
+        setting.is_some_and(|s| s.trim_start().starts_with(&key)) && super::firefox::pref_value(l).is_none()
+    }) {
+        return Err("Firefox's notification setting in prefs.js is unknown".into());
+    }
+    Ok(text)
+}
+
 /// Clean a Firefox profile at `now` (Unix seconds): one transaction for the sites, our line in
 /// user.js for "stop asking".
 pub fn firefox_apply(p: &Plan, now: i64) -> Result<Done, String> {
@@ -484,7 +498,10 @@ fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
             Err(e) => return left(done, format!("user.js could not be read ({e}): the default was not changed")),
         };
         if super::firefox::pref_value(existing.as_deref().unwrap_or("")) != Some(2) {
-            let prefs_js_before = read_text(&p.dir.join("prefs.js")).ok().flatten().and_then(|t| super::firefox::pref_value(&t));
+            let prefs_js_before = match firefox_prefs(&p.dir.join("prefs.js")) {
+                Ok(text) => super::firefox::pref_value(&text),
+                Err(e) => return left(done, e),
+            };
             let mut body = existing.clone().unwrap_or_default();
             if !body.is_empty() && !body.ends_with('\n') {
                 body.push_str("\r\n");
@@ -509,7 +526,7 @@ fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
 }
 
 /// Undo a Firefox clean-up: rows still at block with our time go back; our user.js line goes;
-/// prefs.js's copy of it goes when there was none before.
+/// Firefox's copy in prefs.js goes back to the previous default while it is still our block.
 pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
     let mut u = Undone::default();
     if !d.sites.is_empty() {
@@ -531,9 +548,25 @@ pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
     }
     if let Some(uj) = &d.user_js {
         let path = d.dir.join("user.js");
-        match read_text(&path)? {
+        match read_text(&path).map_err(|e| format!("Firefox's notification setting is unknown because user.js could not be read ({e})"))? {
             Some(t) if t.lines().any(|l| l.trim_end() == uj.line) => {
                 let rest: Vec<&str> = t.lines().filter(|l| l.trim_end() != uj.line).collect();
+                // Restore Firefox's copy first. If that fails, our marked line stays for a retry.
+                let pj = d.dir.join("prefs.js");
+                let prefs = firefox_prefs(&pj)?;
+                let current = super::firefox::pref_value(&prefs);
+                if current == Some(2) && current != uj.prefs_js_before {
+                    let mut body: String = prefs.split_inclusive('\n').filter(|l| super::firefox::pref_value(l).is_none()).collect();
+                    if let Some(old) = uj.prefs_js_before {
+                        if !body.is_empty() && !body.ends_with('\n') {
+                            body.push('\n');
+                        }
+                        body.push_str(&format!("user_pref(\"{}\", {old});\n", super::firefox::PREF));
+                    }
+                    replace_file(&pj, body.as_bytes(), "vsc")?;
+                }
+                let before = d.default.as_ref().and_then(|dc| dc.old.as_ref()).and_then(|v| v.parse::<i64>().ok());
+                let override_now = rest.iter().rev().find_map(|line| super::firefox::pref_value(line));
                 if uj.created && rest.iter().all(|l| l.trim().is_empty()) {
                     std::fs::remove_file(&path).map_err(io)?;
                 } else {
@@ -543,18 +576,7 @@ pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
                     }
                     replace_file(&path, body.as_bytes(), "vsc")?;
                 }
-                // Firefox keeps user.js values in prefs.js too: that copy goes when prefs.js had
-                // none before.
-                let pj = d.dir.join("prefs.js");
-                if uj.prefs_js_before.is_none()
-                    && let Ok(Some(t)) = read_text(&pj)
-                        && super::firefox::pref_value(&t) == Some(2) {
-                            let keep: Vec<&str> = t.lines().filter(|l| super::firefox::pref_value(l).is_none()).collect();
-                            let mut body = keep.join("\n");
-                            body.push('\n');
-                            replace_file(&pj, body.as_bytes(), "vsc")?;
-                        }
-                u.default = Some(true);
+                u.default = Some(override_now == before && (current == Some(2) || current == uj.prefs_js_before));
             }
             _ => u.default = Some(false),
         }
