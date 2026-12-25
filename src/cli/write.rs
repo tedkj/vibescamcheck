@@ -1877,7 +1877,7 @@ fn clean_undo(m: &dyn Machine, of: &Record, rec: &Record) -> (Status, Option<Cha
     match undone {
         Ok(u) => {
             let note = (u.default == Some(false)).then(|| format!("{}'s default for other sites changed since: left as it is.", dn.browser.name()));
-            (Status::Done, Some(Change::CleanUndo { left: u.left, restored: u.restored }), note)
+            (Status::Done, Some(Change::CleanUndo { left: u.left, restored: u.restored, default_restored: u.default }), note)
         }
         Err(e) => (Status::Failed(e), None, None),
     }

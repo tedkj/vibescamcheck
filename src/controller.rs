@@ -1072,7 +1072,7 @@ impl Ctx {
     /// refused in the same words without a wait each, as in `run`.
     fn clean_undo(&self, of: Record, busy: &std::cell::Cell<Option<crate::store_lock::Blocked>>) -> Msg {
         let Change::Clean(dn) = &of.change else { return Msg::Told("not a clean-up".into(), ToastKind::Error) };
-        let mut item = Item { key: of.key.clone(), name: of.name.clone(), change: Change::CleanUndo { left: Vec::new(), restored: 0 }, undo_of: Some(of.id.clone()), read: None };
+        let mut item = Item { key: of.key.clone(), name: of.name.clone(), change: Change::CleanUndo { left: Vec::new(), restored: 0, default_restored: None }, undo_of: Some(of.id.clone()), read: None };
         match Ctx::browser_state(&*self.m, dn.browser, &dn.dir) {
             BrowserState::Closed => {}
             BrowserState::Running(..) => return Msg::Told(format!("Not undone: {} is running. Close it, then undo.", dn.browser.name()), ToastKind::Error),
@@ -1095,7 +1095,7 @@ impl Ctx {
                 if u.default == Some(false) {
                     notes.push(format!("{}'s default for other sites changed since: left as it is.", dn.browser.name()));
                 }
-                rec.change = Change::CleanUndo { left: u.left, restored: u.restored };
+                rec.change = Change::CleanUndo { left: u.left, restored: u.restored, default_restored: u.default };
                 rec.status = Status::Done;
             }
             Err(e) => rec.status = Status::Failed(e),

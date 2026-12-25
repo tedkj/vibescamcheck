@@ -141,7 +141,19 @@ pub fn did_sentence(r: &Record) -> Option<String> {
             }
             s
         }
-        Change::CleanUndo { .. } => f("did_clean_undo", &[&n, ""]).replace(" ()", ""),
+        Change::CleanUndo { restored, left, default_restored } => {
+            let mut sentences = Vec::new();
+            if *restored > 0 || !left.is_empty() || default_restored.is_none() {
+                sentences.push(f("did_clean_undo", &[&crate::text::count(*restored, "site", "sites"), &n]));
+            }
+            if !left.is_empty() {
+                sentences.push(f("did_clean_left", &[&crate::text::count(left.len(), "site", "sites")]));
+            }
+            if let Some(back) = default_restored {
+                sentences.push(f(if *back { "did_default_back" } else { "did_default_left" }, &[&n]));
+            }
+            sentences.join(" ")
+        }
         Change::Uninstall { .. } => f("did_uninstall", &[&n]),
         Change::Recycle { path, .. } => f("did_recycle", &[&path.file_name().map(|x| crate::text::clean(&x.to_string_lossy())).unwrap_or(n)]),
     })

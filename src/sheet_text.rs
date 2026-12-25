@@ -106,7 +106,10 @@ pub const TEXT: &[(&str, &str)] = &[
     ("did_clean_one", "Blocked notifications from 1 site in {0} ({1})."),
     ("did_clean_many", "Blocked notifications from {0} sites in {1} ({2})."),
     ("did_clean_default", "Other sites in {0} ({1}) may no longer ask to show notifications."),
-    ("did_clean_undo", "Allowed notifications again in {0} ({1}), as before."),
+    ("did_clean_undo", "Restored notification permissions for {0} in {1}."),
+    ("did_clean_left", "Kept later changes for {0}."),
+    ("did_default_back", "Restored the default notification setting for other sites in {0}."),
+    ("did_default_left", "Kept the newer default notification setting for other sites in {0}."),
     ("did_uninstall", "Ran the uninstaller of “{0}”."),
     ("did_recycle", "Moved “{0}” to the Recycle Bin."),
     // ---- for the technician ----

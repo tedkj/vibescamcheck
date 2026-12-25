@@ -117,7 +117,13 @@ pub enum Change {
     /// The notification cleaner on one profile.
     Clean(cleaner::Done),
     /// Its undo (the clean-up is the record it undoes).
-    CleanUndo { left: Vec<String>, restored: usize },
+    CleanUndo {
+        left: Vec<String>,
+        restored: usize,
+        /// None for earlier records or when the clean-up did not change the default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_restored: Option<bool>,
+    },
     /// A program's own uninstaller, run until it ended. No undo.
     Uninstall { name: String, command: String },
     /// A file moved to the Recycle Bin (its processes ended first). Undo is the Recycle Bin's.
@@ -137,7 +143,7 @@ impl Change {
             Change::PolicyRemove { browser, hive, value, .. } => format!("{} policy value {value} ({}) removed", browser.name(), if *hive == Hive::Machine { "all users" } else { "this user" }),
             Change::PolicyRestore { browser, value, .. } => format!("{} policy value {value} put back", browser.name()),
             Change::Clean(d) => format!("{}: {} blocked{}", d.browser.name(), crate::text::count(d.sites.len(), "site", "sites"), if d.default.is_some() { ", other sites stopped from asking" } else { "" }),
-            Change::CleanUndo { restored, left } => format!("{} allowed again{}", crate::text::count(*restored, "site", "sites"), if left.is_empty() { String::new() } else { format!(", {} changed since: left as it is", crate::text::count(left.len(), "site", "sites")) }),
+            Change::CleanUndo { restored, left, .. } => format!("{} allowed again{}", crate::text::count(*restored, "site", "sites"), if left.is_empty() { String::new() } else { format!(", {} changed since: left as it is", crate::text::count(left.len(), "site", "sites")) }),
             Change::Uninstall { command, .. } => format!("uninstaller: {command}"),
             Change::Recycle { path, ended } => format!("{} to the Recycle Bin{}", crate::text::path(path), if ended.is_empty() { String::new() } else { format!(" ({} ended first)", crate::text::count(ended.len(), "process", "processes")) }),
         }
@@ -461,7 +467,7 @@ pub fn undo_of(c: &Change, read: Option<&Read>) -> Result<Change, NoUndo> {
         }
         Change::ServiceDisable { name, old_start, old_delayed, ran, .. } => Change::ServiceRestore { name: name.clone(), start: *old_start, delayed: *old_delayed, start_now: ran.unwrap_or(false), def: bound(Location::Service, true)? },
         Change::PolicyRemove { browser, hive, value, data } => Change::PolicyRestore { browser: *browser, hive: *hive, value: value.clone(), data: data.clone() },
-        Change::Clean(_) => Change::CleanUndo { left: Vec::new(), restored: 0 },
+        Change::Clean(_) => Change::CleanUndo { left: Vec::new(), restored: 0, default_restored: None },
         _ => return Err(NoUndo::IsAnUndo),
     })
 }
