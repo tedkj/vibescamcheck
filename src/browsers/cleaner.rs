@@ -529,9 +529,13 @@ fn firefox_work(p: &Plan, now: i64) -> Result<(Done, Option<String>), String> {
 /// Firefox's copy in prefs.js goes back to the previous default while it is still our block.
 pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
     let mut u = Undone::default();
-    if !d.sites.is_empty() {
-        let mut c = ff_open(&d.dir)?;
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| format!("permissions.sqlite is in use ({}): nothing was undone", crate::text::clean(&e.to_string())))?;
+    let mut db = (!d.sites.is_empty()).then(|| ff_open(&d.dir)).transpose()?;
+    let sites = if let Some(c) = &mut db {
+        // Take the write lock before changing any files. A reader must not block the commit
+        // after the default has already been restored.
+        use rusqlite::TransactionBehavior;
+        let mode = if d.user_js.is_some() { TransactionBehavior::Exclusive } else { TransactionBehavior::Immediate };
+        let tx = c.transaction_with_behavior(mode).map_err(|e| format!("permissions.sqlite is in use ({}): nothing was undone", crate::text::clean(&e.to_string())))?;
         for s in &d.sites {
             let ours: i64 = s.new_modified.parse().unwrap_or(-1);
             let old_time: Option<i64> = s.old_modified.as_deref().and_then(|t| t.parse().ok());
@@ -544,8 +548,12 @@ pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
                 u.left.push(s.shown.clone());
             }
         }
-        tx.commit().map_err(|e| format!("the undo could not be saved ({})", crate::text::clean(&e.to_string())))?;
-    }
+        // Any error restoring the default drops the transaction, so a retry can still
+        // recognize our site blocks and count them correctly.
+        Some(tx)
+    } else {
+        None
+    };
     if let Some(uj) = &d.user_js {
         let path = d.dir.join("user.js");
         match read_text(&path).map_err(|e| format!("Firefox's notification setting is unknown because user.js could not be read ({e})"))? {
@@ -580,6 +588,12 @@ pub fn firefox_undo(d: &Done) -> Result<Undone, String> {
             }
             _ => u.default = Some(false),
         }
+    }
+    if let Some(tx) = sites {
+        tx.commit().map_err(|e| {
+            let note = if u.default == Some(true) { "the default was restored, but " } else { "" };
+            format!("{note}the site permissions could not be saved ({})", crate::text::clean(&e.to_string()))
+        })?;
     }
     Ok(u)
 }
