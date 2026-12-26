@@ -388,8 +388,15 @@ pub struct SavedFolder {
     pub sub_errors: usize,
 }
 
-fn ext_of(name: &str) -> String {
-    name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+/// Match the last extension before allocating a display name or path. All the
+/// extensions are ASCII, so a lossy UTF-16 replacement cannot change a match.
+fn runnable_ext(name: &[u16]) -> Option<&'static str> {
+    let dot = name.iter().rposition(|&c| c == u16::from(b'.'))?;
+    let suffix = &name[dot + 1..];
+    RUNNABLE.iter().copied().find(|ext| {
+        suffix.len() == ext.len()
+            && suffix.iter().zip(ext.bytes()).all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|c| c.eq_ignore_ascii_case(&byte)))
+    })
 }
 
 /// The runnable files in Downloads, the Desktop and Temp: every .exe (a portable copy of a
@@ -448,24 +455,22 @@ fn read_folder(m: &dyn Machine, folder: Folder, root: Option<PathBuf>, since: i6
         sf.slow |= more && items.len() < left;
         use std::os::windows::ffi::OsStringExt;
         for it in items {
-            let path = dir.join(std::ffi::OsString::from_wide(&it.name));
+            let full_path = || dir.join(std::ffi::OsString::from_wide(&it.name));
             if it.dir {
                 if depth == 0 && !it.link {
-                    queue.push((path, 1));
+                    queue.push((full_path(), 1));
                 }
                 continue;
             }
-            let name = String::from_utf16_lossy(&it.name);
-            let ext = ext_of(&name);
-            if !RUNNABLE.contains(&ext.as_str()) {
-                continue;
-            }
+            let Some(ext) = runnable_ext(&it.name) else { continue };
             let created = it.created.and_then(dates::unix_from_filetime);
             if ext != "exe" && created.is_none_or(|c| c < since) {
                 continue;
             }
+            let path = full_path();
             let motw = m.motw(&path);
-            sf.files.push(Saved { folder, name: crate::text::clean(&name), path, ext, created, size: it.size, motw });
+            let name = crate::text::clean(&String::from_utf16_lossy(&it.name));
+            sf.files.push(Saved { folder, name, path, ext: ext.to_string(), created, size: it.size, motw });
         }
     }
     sf
