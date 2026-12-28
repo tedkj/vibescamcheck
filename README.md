@@ -150,7 +150,7 @@ A real run (on an empty data folder):
 > VibeScamCheck-cli.exe journal
 {
   "app": "vibescamcheck",
-  "version": "0.3.0",
+  "version": "0.8.0",
   "contract": 2,
   "elevated": false,
   "command": "journal",
