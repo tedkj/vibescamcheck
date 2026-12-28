@@ -5,13 +5,13 @@ notifications.
 
 Someone called and said they were Microsoft, or the PC keeps popping up scary warnings.
 VibeScamCheck shows what was left behind: remote-access tools (installed, running, as services or
-as loose copies), everything added in the last few days, startup entries, browser extensions, and
+as loose copies), what was added in the last few days, startup entries, browser extensions, and
 the sites allowed to send notifications in every browser profile, with a one-click clean-up for
 those. Each finding says what it is, when it came, who signed it and why it matters, and offers an
 action, with undo where it can. At the end you can save a printable sheet of what was found and
 done, with plain advice for the PC's owner.
 
-It is **not an antivirus** and never says a PC is clean. It doesn't look inside files, and it says
+It is **not an antivirus** and never says a PC is clean. It doesn't scan files for malware, and it says
 what it checked, with counts, and what it couldn't read.
 
 To tell what belongs to Windows from what was added, it takes the Windows, Program Files and
